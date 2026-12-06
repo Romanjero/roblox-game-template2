@@ -162,43 +162,61 @@ if not StarterGui:FindFirstChild("MainGUI") then
 	hud.Parent = mainGui
 end
 
--- Apply official Auto Icon custom folder icons (Dark theme)
-local ICON_MAP = {
-	TemplateCore_Shared = "rbxassetid://73434857976791",
-	TemplateCore_Server = "rbxassetid://120456450974242",
-	CoreServices = "rbxassetid://120456450974242",
-	Packages = "rbxassetid://84802354212406",
-	Modules = "rbxassetid://108478333924910",
-	Systems = "rbxassetid://104891824128961",
-	Utils = "rbxassetid://72825198891116",
-	Storage = "rbxassetid://77363428638043",
-	Assets = "rbxassetid://134216490588211",
-	SFX = "rbxassetid://128666852404235",
-	Music = "rbxassetid://106089375849635",
-	VFX = "rbxassetid://85362887817443",
-	UI = "rbxassetid://122516271455273",
-	Billboards = "rbxassetid://84101329097431",
-	Weapons = "rbxassetid://80347879460390",
-	Templates = "rbxassetid://75792943846101",
-	Items = "rbxassetid://80134353469933",
-	Maps = "rbxassetid://83549485715675",
-	Backups = "rbxassetid://87613068626597",
-	LegacyScripts = "rbxassetid://74930018754283",
-}
-for _, root in { ReplicatedFirst, ReplicatedStorage, ServerScriptService, ServerStorage } do
-	for _, desc in root:GetDescendants() do
-		if desc:IsA("Folder") then
-			local uri = if desc == ReplicatedStorage:FindFirstChild("Storage")
-				then "rbxassetid://92852935825898"
-				else ICON_MAP[desc.Name]
-			if uri then
-				pcall(function()
-					(desc :: any).ExplorerIconContent = Content.fromUri(uri)
-				end)
-			end
-		end
+-- Apply 65+ Custom Folder Icons (4986298) mapped by actual folder content
+local function setIcon(inst: Instance?, uri: string)
+	if inst and inst:IsA("Folder") then
+		pcall(function()
+			(inst :: any).ExplorerIconContent = Content.fromUri(uri)
+		end)
 	end
 end
+
+local ICONS = {
+	Scripts       = "rbxassetid://78781281739221",
+	LocalScripts  = "rbxassetid://99121066469516",
+	ModuleScripts = "rbxassetid://107976882639589",
+	Packages      = "rbxassetid://106956673613174",
+	Effects       = "rbxassetid://134837065842511",
+	Sounds        = "rbxassetid://71048966730987",
+	Audio         = "rbxassetid://106089375849635",
+	UI            = "rbxassetid://101881285068592",
+	Weapons       = "rbxassetid://80347879460390",
+	Models        = "rbxassetid://134216490588211",
+	Config        = "rbxassetid://72825198891116",
+	Services      = "rbxassetid://120456450974242",
+	SharedStorage = "rbxassetid://92852935825898",
+	Storage       = "rbxassetid://77363428638043",
+	Tools         = "rbxassetid://80134353469933",
+	Maps          = "rbxassetid://83549485715675",
+	Templates     = "rbxassetid://75792943846101",
+	Backups       = "rbxassetid://74930018754283",
+}
+
+setIcon(rfModules, ICONS.LocalScripts)
+setIcon(rfModules:FindFirstChild("Systems"), ICONS.LocalScripts)
+setIcon(rfModules:FindFirstChild("Utils"), ICONS.ModuleScripts)
+setIcon(sssModules, ICONS.Scripts)
+setIcon(sssModules:FindFirstChild("Systems"), ICONS.Scripts)
+setIcon(sssModules:FindFirstChild("Utils"), ICONS.ModuleScripts)
+local cs = ServerScriptService:FindFirstChild("TemplateCore_Server")
+setIcon(cs, ICONS.Services)
+if cs then setIcon(cs:FindFirstChild("CoreServices"), ICONS.Services); setIcon(cs:FindFirstChild("Packages"), ICONS.Packages) end
+local sh = ReplicatedStorage:FindFirstChild("TemplateCore_Shared")
+setIcon(sh, ICONS.SharedStorage)
+if sh then setIcon(sh:FindFirstChild("Packages"), ICONS.Packages); setIcon(sh:FindFirstChild("Utils"), ICONS.ModuleScripts); setIcon(sh:FindFirstChild("UI"), ICONS.UI) end
+setIcon(configs, ICONS.Config)
+setIcon(assets, ICONS.Models)
+setIcon(assets:FindFirstChild("SFX"), ICONS.Sounds)
+setIcon(assets:FindFirstChild("Music"), ICONS.Audio)
+setIcon(assets:FindFirstChild("VFX"), ICONS.Effects)
+setIcon(assets:FindFirstChild("UI"), ICONS.UI)
+setIcon(assets:FindFirstChild("Billboards"), ICONS.UI)
+setIcon(assets:FindFirstChild("Weapons"), ICONS.Weapons)
+setIcon(serverStore, ICONS.Storage)
+setIcon(serverStore:FindFirstChild("Templates"), ICONS.Templates)
+setIcon(serverStore:FindFirstChild("Items"), ICONS.Tools)
+setIcon(serverStore:FindFirstChild("Maps"), ICONS.Maps)
+setIcon(serverStore:FindFirstChild("Backups"), ICONS.Backups)
 
 if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Commit) end
 return "TemplateCore v1.2.0 game scaffold & MainGUI installed"
