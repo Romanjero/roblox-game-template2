@@ -162,6 +162,39 @@ if not StarterGui:FindFirstChild("MainGUI") then
 	hud.Parent = mainGui
 end
 
+-- Apply native Studio ExplorerIconContent to template folders
+local ICON_BASE = "rbxasset://studio_svg_textures/Shared/InsertableObjects/Dark/Standard/"
+local ICON_MAP = {
+	TemplateCore_Shared = "PackageLink.png",
+	TemplateCore_Server = "ServerScriptService.png",
+	CoreServices = "Script.png",
+	Packages = "PackageLink.png",
+	Modules = "ModuleScript.png",
+	Systems = "Script.png",
+	Utils = "Configuration.png",
+	Storage = "DataStoreService.png",
+	Assets = "MeshPart.png",
+	SFX = "Sound.png",
+	Music = "SoundGroup.png",
+	VFX = "ParticleEmitter.png",
+	UI = "ScreenGui.png",
+	Billboards = "BillboardGui.png",
+	Weapons = "Tool.png",
+	Templates = "Model.png",
+	Items = "Backpack.png",
+	Maps = "Terrain.png",
+	Backups = "Archive.png",
+}
+for _, root in { ReplicatedFirst, ReplicatedStorage, ServerScriptService, ServerStorage } do
+	for _, desc in root:GetDescendants() do
+		if desc:IsA("Folder") and ICON_MAP[desc.Name] then
+			pcall(function()
+				(desc :: any).ExplorerIconContent = Content.fromUri(ICON_BASE .. ICON_MAP[desc.Name])
+			end)
+		end
+	end
+end
+
 if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Commit) end
 return "TemplateCore v1.2.0 game scaffold & MainGUI installed"
 
