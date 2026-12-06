@@ -1,14 +1,6 @@
 --!strict
 --!optimize 2
 
---[[
-	Cmdr Client Console — CS2 Developer Console Style (TemplateCore v1.1.0)
-	- Toggle keys: Backquote (~) or F2
-	- Draggable graphite window with CS2 amber accent, Clear & Submit buttons
-	- Live autocomplete dropdown with Tab completion + Up/Down history
-	- Modal cursor unlock so it works seamlessly in LockFirstPerson shooters
-]]
-
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 
@@ -20,18 +12,18 @@ type CommandHint = { name: string, usage: string, desc: string }
 
 local COMMAND_HINTS: { CommandHint } = {
 	{ name = "help", usage = "help [cmd]", desc = "List all commands" },
-	{ name = "version", usage = "version", desc = "Show TemplateCore version & Chrono status" },
-	{ name = "admin", usage = "admin <add|remove|list> [username]", desc = "Manage admins by Roblox username" },
-	{ name = "stat", usage = "stat <get|set|add> <player> <key> [value]", desc = "Inspect or edit profile stats" },
-	{ name = "notify", usage = 'notify <all|player> "msg" [color]', desc = "Broadcast toast notification" },
-	{ name = "speed", usage = "speed <player|me> <value>", desc = "Set player WalkSpeed" },
-	{ name = "tp", usage = "tp <playerA> <playerB>", desc = "Teleport player A to player B" },
-	{ name = "heal", usage = "heal [player|me]", desc = "Restore Health to MaxHealth" },
+	{ name = "version", usage = "version", desc = "Show TemplateCore version" },
+	{ name = "admin", usage = "admin <add|remove|list> [username]", desc = "Manage admins by username" },
+	{ name = "stat", usage = "stat <get|set|add> <player> <key> [value]", desc = "Edit profile stats" },
+	{ name = "notify", usage = 'notify <all|player> "msg" [color]', desc = "Send notification" },
+	{ name = "speed", usage = "speed <player|me> <value>", desc = "Set WalkSpeed" },
+	{ name = "tp", usage = "tp <playerA> <playerB>", desc = "Teleport player" },
+	{ name = "heal", usage = "heal [player|me]", desc = "Restore Health" },
 	{ name = "god", usage = "god [player|me]", desc = "Toggle godmode" },
-	{ name = "chrono", usage = "chrono <on|off|status>", desc = "Toggle/inspect Chrono replication" },
-	{ name = "kick", usage = 'kick <player> ["reason"]', desc = "Kick a player" },
-	{ name = "resetdata", usage = "resetdata <player|me>", desc = "Reset player profile to defaults" },
-	{ name = "clear", usage = "clear", desc = "Clear console output locally" },
+	{ name = "chrono", usage = "chrono <on|off|status>", desc = "Chrono replication" },
+	{ name = "kick", usage = 'kick <player> ["reason"]', desc = "Kick player" },
+	{ name = "resetdata", usage = "resetdata <player|me>", desc = "Reset profile" },
+	{ name = "clear", usage = "clear", desc = "Clear console" },
 }
 
 local CmdrClient = {
@@ -53,14 +45,14 @@ function CmdrClient:_appendLine(text: string, color: Color3?)
 		return
 	end
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, -10, 0, 18)
+	lbl.Size = UDim2.new(1, -12, 0, 16)
 	lbl.AutomaticSize = Enum.AutomaticSize.Y
 	lbl.BackgroundTransparency = 1
 	lbl.Font = Enum.Font.Code
-	lbl.TextSize = 14
+	lbl.TextSize = 13
 	lbl.TextWrapped = true
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.TextColor3 = color or Color3.fromRGB(215, 220, 228)
+	lbl.TextColor3 = color or Color3.fromRGB(220, 220, 220)
 	lbl.Text = text
 	lbl.Parent = out
 
@@ -110,15 +102,14 @@ function CmdrClient:_updateSuggestions(rawText: string)
 			end
 			if matches <= 6 then
 				local btn = Instance.new("TextButton")
-				btn.Size = UDim2.new(1, 0, 0, 22)
-				btn.BackgroundColor3 = if matches == 1 then Color3.fromRGB(45, 50, 62) else Color3.fromRGB(26, 29, 36)
+				btn.Size = UDim2.new(1, 0, 0, 20)
+				btn.BackgroundColor3 = if matches == 1 then Color3.fromRGB(54, 54, 54) else Color3.fromRGB(24, 24, 24)
 				btn.BorderSizePixel = 0
-				btn.AutoButtonColor = true
 				btn.Font = Enum.Font.Code
 				btn.TextSize = 13
 				btn.TextXAlignment = Enum.TextXAlignment.Left
-				btn.TextColor3 = Color3.fromRGB(235, 190, 95)
-				btn.Text = string.format("  %-12s  %s  (%s)", hint.name, hint.usage, hint.desc)
+				btn.TextColor3 = Color3.fromRGB(229, 197, 66)
+				btn.Text = string.format(" %-11s %s", hint.name, hint.usage)
 				btn.Parent = sf
 				btn.Activated:Connect(function()
 					if self._input then
@@ -133,7 +124,7 @@ function CmdrClient:_updateSuggestions(rawText: string)
 	end
 
 	sf.Visible = matches > 0
-	sf.Size = UDim2.new(1, -92, 0, math.min(matches, 6) * 22 + 4)
+	sf.Size = UDim2.new(1, 0, 0, math.min(matches, 6) * 20)
 end
 
 function CmdrClient:_submitCommand()
@@ -158,7 +149,7 @@ function CmdrClient:_submitCommand()
 		return
 	end
 
-	self:_appendLine("] " .. text, Color3.fromRGB(235, 185, 75))
+	self:_appendLine("> " .. text, Color3.fromRGB(205, 205, 205))
 	Blink.Client.CmdrExecute(text)
 	task.defer(function()
 		if frame.Visible then
@@ -178,7 +169,6 @@ function CmdrClient:_setVisible(visible: boolean)
 	modal.Visible = visible
 	if visible then
 		task.defer(function()
-			-- Strip any stray backquote character typed on open
 			box.Text = string.gsub(box.Text, "`", "")
 			box:CaptureFocus()
 		end)
@@ -201,7 +191,6 @@ function CmdrClient:_buildUI()
 	gui.Parent = playerGui
 	self._trove:Add(gui)
 
-	-- Invisible Modal button unlocks mouse cursor when in LockFirstPerson
 	local modalBtn = Instance.new("TextButton")
 	modalBtn.Name = "CursorUnlocker"
 	modalBtn.Size = UDim2.new(0, 1, 0, 1)
@@ -211,81 +200,51 @@ function CmdrClient:_buildUI()
 	modalBtn.Visible = false
 	modalBtn.Parent = gui
 
-	-- CS2 Console Window
+	-- CS2 Console 1:1 Window (sharp corners, charcoal body, black bottom bar)
 	local frame = Instance.new("Frame")
 	frame.Name = "CS2Console"
-	frame.Size = UDim2.new(0, 720, 0, 420)
-	frame.Position = UDim2.new(0.5, -360, 0.08, 0)
-	frame.BackgroundColor3 = Color3.fromRGB(24, 26, 31)
-	frame.BackgroundTransparency = 0.06
-	frame.BorderSizePixel = 0
+	frame.Size = UDim2.new(0.62, 0, 0.86, 0)
+	frame.Position = UDim2.new(0.025, 0, 0.025, 0)
+	frame.BackgroundColor3 = Color3.fromRGB(34, 34, 34)
+	frame.BackgroundTransparency = 0.03
+	frame.BorderSizePixel = 1
+	frame.BorderColor3 = Color3.fromRGB(16, 16, 16)
 	frame.Visible = false
 	frame.Parent = gui
 
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = Color3.fromRGB(62, 68, 82)
-	stroke.Thickness = 1
-	stroke.Parent = frame
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 4)
-	corner.Parent = frame
-
-	-- Title Bar (Draggable)
+	-- Title Bar (#343434)
 	local titleBar = Instance.new("Frame")
 	titleBar.Name = "TitleBar"
-	titleBar.Size = UDim2.new(1, 0, 0, 30)
-	titleBar.BackgroundColor3 = Color3.fromRGB(18, 20, 24)
+	titleBar.Size = UDim2.new(1, 0, 0, 26)
+	titleBar.BackgroundColor3 = Color3.fromRGB(52, 52, 52)
 	titleBar.BorderSizePixel = 0
 	titleBar.Parent = frame
 
-	local accentLine = Instance.new("Frame")
-	accentLine.Size = UDim2.new(1, 0, 0, 2)
-	accentLine.Position = UDim2.new(0, 0, 0, 0)
-	accentLine.BackgroundColor3 = Color3.fromRGB(230, 168, 53)
-	accentLine.BorderSizePixel = 0
-	accentLine.Parent = titleBar
-
 	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, -130, 1, 0)
-	title.Position = UDim2.new(0, 10, 0, 1)
+	title.Size = UDim2.new(1, -36, 1, 0)
+	title.Position = UDim2.new(0, 8, 0, 0)
 	title.BackgroundTransparency = 1
-	title.Font = Enum.Font.Code
-	title.TextSize = 14
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = 13
 	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.TextColor3 = Color3.fromRGB(230, 234, 242)
-	title.Text = string.format("Console  |  TemplateCore v%s  (~ / F2)", Version.Version)
+	title.TextColor3 = Color3.fromRGB(235, 235, 235)
+	title.Text = "C O N S O L E"
 	title.Parent = titleBar
 
-	local clearBtn = Instance.new("TextButton")
-	clearBtn.Size = UDim2.new(0, 56, 0, 20)
-	clearBtn.Position = UDim2.new(1, -92, 0.5, -10)
-	clearBtn.BackgroundColor3 = Color3.fromRGB(40, 44, 54)
-	clearBtn.TextColor3 = Color3.fromRGB(205, 210, 220)
-	clearBtn.Font = Enum.Font.Code
-	clearBtn.TextSize = 12
-	clearBtn.Text = "Clear"
-	clearBtn.Parent = titleBar
-	local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0, 3); cc.Parent = clearBtn
-	self._trove:Connect(clearBtn.Activated, function()
-		self:_clearOutput()
-	end)
-
 	local closeBtn = Instance.new("TextButton")
-	closeBtn.Size = UDim2.new(0, 24, 0, 20)
-	closeBtn.Position = UDim2.new(1, -30, 0.5, -10)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(48, 52, 62)
-	closeBtn.TextColor3 = Color3.fromRGB(230, 230, 235)
-	closeBtn.Font = Enum.Font.Code
-	closeBtn.TextSize = 14
-	closeBtn.Text = "X"
+	closeBtn.Size = UDim2.new(0, 24, 1, 0)
+	closeBtn.Position = UDim2.new(1, -24, 0, 0)
+	closeBtn.BackgroundTransparency = 1
+	closeBtn.TextColor3 = Color3.fromRGB(190, 190, 190)
+	closeBtn.Font = Enum.Font.Gotham
+	closeBtn.TextSize = 13
+	closeBtn.Text = "x"
 	closeBtn.Parent = titleBar
-	local xc = Instance.new("UICorner"); xc.CornerRadius = UDim.new(0, 3); xc.Parent = closeBtn
 	self._trove:Connect(closeBtn.Activated, function()
 		self:_setVisible(false)
 	end)
 
-	-- Dragging logic
+	-- Drag by TitleBar
 	local dragging = false
 	local dragStart = Vector2.zero
 	local startPos = UDim2.new()
@@ -298,8 +257,8 @@ function CmdrClient:_buildUI()
 	end)
 	self._trove:Connect(UserInputService.InputChanged, function(io: InputObject)
 		if dragging and io.UserInputType == Enum.UserInputType.MouseMovement then
-			local delta = Vector2.new(io.Position.X, io.Position.Y) - dragStart
-			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+			local d = Vector2.new(io.Position.X, io.Position.Y) - dragStart
+			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
 		end
 	end)
 	self._trove:Connect(UserInputService.InputEnded, function(io: InputObject)
@@ -308,68 +267,58 @@ function CmdrClient:_buildUI()
 		end
 	end)
 
-	-- Output Log Area
+	-- Log Area (#222222)
 	local out = Instance.new("ScrollingFrame")
 	out.Name = "Log"
-	out.Size = UDim2.new(1, -16, 1, -78)
-	out.Position = UDim2.new(0, 8, 0, 36)
-	out.BackgroundColor3 = Color3.fromRGB(16, 18, 22)
-	out.BackgroundTransparency = 0.15
+	out.Size = UDim2.new(1, 0, 1, -50)
+	out.Position = UDim2.new(0, 0, 0, 26)
+	out.BackgroundTransparency = 1
 	out.BorderSizePixel = 0
-	out.ScrollBarThickness = 6
-	out.ScrollBarImageColor3 = Color3.fromRGB(110, 118, 136)
+	out.ScrollBarThickness = 5
+	out.ScrollBarImageColor3 = Color3.fromRGB(90, 90, 90)
 	out.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	out.CanvasSize = UDim2.new(0, 0, 0, 0)
 	out.Parent = frame
-	local pad = Instance.new("UIPadding"); pad.PaddingLeft = UDim.new(0, 6); pad.PaddingTop = UDim.new(0, 4); pad.Parent = out
-	local list = Instance.new("UIListLayout"); list.Padding = UDim.new(0, 2); list.Parent = out
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 8)
+	pad.PaddingTop = UDim.new(0, 6)
+	pad.Parent = out
+	local list = Instance.new("UIListLayout")
+	list.Padding = UDim.new(0, 1)
+	list.Parent = out
 
-	-- Input Row
+	-- Pitch-Black Bottom Input Bar (#000000, full width)
 	local input = Instance.new("TextBox")
 	input.Name = "Input"
-	input.Size = UDim2.new(1, -92, 0, 28)
-	input.Position = UDim2.new(0, 8, 1, -36)
-	input.BackgroundColor3 = Color3.fromRGB(14, 16, 20)
-	input.TextColor3 = Color3.fromRGB(240, 244, 250)
-	input.PlaceholderText = "Enter command (Tab to autocomplete, 'help' for list)..."
-	input.PlaceholderColor3 = Color3.fromRGB(115, 122, 138)
+	input.Size = UDim2.new(1, 0, 0, 24)
+	input.Position = UDim2.new(0, 0, 1, -24)
+	input.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	input.BorderSizePixel = 0
+	input.TextColor3 = Color3.fromRGB(235, 235, 235)
+	input.PlaceholderText = ""
 	input.Font = Enum.Font.Code
-	input.TextSize = 14
+	input.TextSize = 13
 	input.TextXAlignment = Enum.TextXAlignment.Left
 	input.ClearTextOnFocus = false
 	input.Text = ""
 	input.Parent = frame
-	local ip = Instance.new("UIPadding"); ip.PaddingLeft = UDim.new(0, 8); ip.Parent = input
-	local ic = Instance.new("UICorner"); ic.CornerRadius = UDim.new(0, 3); ic.Parent = input
-	local is = Instance.new("UIStroke"); is.Color = Color3.fromRGB(70, 76, 92); is.Thickness = 1; is.Parent = input
+	local ip = Instance.new("UIPadding")
+	ip.PaddingLeft = UDim.new(0, 8)
+	ip.Parent = input
 
-	local submitBtn = Instance.new("TextButton")
-	submitBtn.Name = "Submit"
-	submitBtn.Size = UDim2.new(0, 72, 0, 28)
-	submitBtn.Position = UDim2.new(1, -80, 1, -36)
-	submitBtn.BackgroundColor3 = Color3.fromRGB(48, 54, 66)
-	submitBtn.TextColor3 = Color3.fromRGB(235, 238, 245)
-	submitBtn.Font = Enum.Font.Code
-	submitBtn.TextSize = 13
-	submitBtn.Text = "Submit"
-	submitBtn.Parent = frame
-	local sc = Instance.new("UICorner"); sc.CornerRadius = UDim.new(0, 3); sc.Parent = submitBtn
-	self._trove:Connect(submitBtn.Activated, function()
-		self:_submitCommand()
-	end)
-
-	-- Autocomplete Dropdown (below console input, CS2 style)
+	-- Autocomplete Dropdown directly under black input bar
 	local suggest = Instance.new("Frame")
 	suggest.Name = "Suggestions"
-	suggest.Position = UDim2.new(0, 8, 1, -4)
-	suggest.Size = UDim2.new(1, -92, 0, 0)
-	suggest.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
-	suggest.BorderSizePixel = 0
+	suggest.Position = UDim2.new(0, 0, 1, 0)
+	suggest.Size = UDim2.new(1, 0, 0, 0)
+	suggest.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+	suggest.BorderSizePixel = 1
+	suggest.BorderColor3 = Color3.fromRGB(48, 48, 48)
 	suggest.Visible = false
 	suggest.ZIndex = 10
 	suggest.Parent = frame
-	local ss = Instance.new("UIStroke"); ss.Color = Color3.fromRGB(230, 168, 53); ss.Thickness = 1; ss.Parent = suggest
-	local sl = Instance.new("UIListLayout"); sl.Parent = suggest
+	local sl = Instance.new("UIListLayout")
+	sl.Parent = suggest
 
 	self._frame = frame
 	self._modalBtn = modalBtn
@@ -377,7 +326,7 @@ function CmdrClient:_buildUI()
 	self._input = input
 	self._suggestFrame = suggest
 
-	self:_appendLine(string.format("TemplateCore v%s Developer Console ready. Type 'help' for commands.", Version.Version), Color3.fromRGB(150, 160, 180))
+	self:_appendLine(string.format("TemplateCore v%s loaded. Type 'help' for commands.", Version.Version), Color3.fromRGB(229, 197, 66))
 
 	self._trove:Connect(input:GetPropertyChangedSignal("Text"), function()
 		if string.find(input.Text, "`", 1, true) then
@@ -398,16 +347,15 @@ function CmdrClient:Init()
 	self:_buildUI()
 
 	self._trove:Add(Blink.Client.OnCmdrOutput(function(msg: string, isError: boolean)
-		self:_appendLine(msg, if isError then Color3.fromRGB(255, 105, 105) else Color3.fromRGB(195, 230, 200))
+		self:_appendLine(msg, if isError then Color3.fromRGB(229, 197, 66) else Color3.fromRGB(220, 220, 220))
 	end))
 
-	self._trove:Connect(UserInputService.InputBegan, function(io: InputObject, _gp: boolean)
+	self._trove:Connect(UserInputService.InputBegan, function(io: InputObject)
 		if self.ActivationKeys[io.KeyCode] then
 			if not Players.LocalPlayer:GetAttribute("IsAdmin") then
 				return
 			end
-			local isOpen = self._frame ~= nil and self._frame.Visible
-			self:_setVisible(not isOpen)
+			self:_setVisible(not (self._frame ~= nil and self._frame.Visible))
 			return
 		end
 
