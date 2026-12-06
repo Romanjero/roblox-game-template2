@@ -67,6 +67,7 @@ local CmdrClient = {
 	_modalBtn = nil :: TextButton?,
 	_output = nil :: ScrollingFrame?,
 	_input = nil :: TextBox?,
+	_ghostLbl = nil :: TextLabel?,
 	_suggestFrame = nil :: Frame?,
 	_topSuggestion = nil :: string?,
 	_promptPrefix = "player> ",
@@ -152,6 +153,7 @@ end
 
 function CmdrClient:_updateSuggestions(rawText: string)
 	local sf = self._suggestFrame
+	local ghost = self._ghostLbl
 	if not sf then
 		return
 	end
@@ -161,6 +163,9 @@ function CmdrClient:_updateSuggestions(rawText: string)
 		end
 	end
 	self._topSuggestion = nil
+	if ghost then
+		ghost.Text = ""
+	end
 
 	local trimmed = string.lower((string.gsub(rawText, "^%s+", "")))
 	if #trimmed == 0 then
@@ -172,14 +177,18 @@ function CmdrClient:_updateSuggestions(rawText: string)
 	local hasSpace = string.find(trimmed, " ", 1, true) ~= nil
 
 	local matches = 0
+	local firstHint: CommandHint? = nil
 	for _, hint in COMMAND_HINTS do
 		local matched = if hasSpace
 			then hint.name == cmdWord
 			else string.sub(hint.name, 1, #cmdWord) == cmdWord
 		if matched then
 			matches += 1
-			if matches == 1 and not hasSpace then
-				self._topSuggestion = hint.name
+			if matches == 1 then
+				firstHint = hint
+				if not hasSpace then
+					self._topSuggestion = hint.name
+				end
 			end
 			if matches <= 6 then
 				local btn = Instance.new("TextButton")
@@ -195,13 +204,25 @@ function CmdrClient:_updateSuggestions(rawText: string)
 				btn.Parent = sf
 				btn.Activated:Connect(function()
 					if self._input then
-						self._input.Text = hint.name .. " "
+						self._input.Text = hint.name
 						self._input.CursorPosition = #self._input.Text + 1
 						self._input:CaptureFocus()
 						self:_updateSuggestions(self._input.Text)
 					end
 				end)
 			end
+		end
+	end
+
+	if ghost and firstHint then
+		if not hasSpace then
+			if string.lower(rawText) == firstHint.name then
+				ghost.Text = rawText .. string.sub(firstHint.usage, #firstHint.name + 1)
+			else
+				ghost.Text = rawText .. string.sub(firstHint.name, #rawText + 1)
+			end
+		elseif #rawText < #firstHint.usage and string.sub(string.lower(firstHint.usage), 1, #rawText) == string.lower(rawText) then
+			ghost.Text = rawText .. string.sub(firstHint.usage, #rawText + 1)
 		end
 	end
 
@@ -217,6 +238,9 @@ function CmdrClient:_submitCommand()
 	end
 	local text = string.gsub(box.Text, "^%s*(.-)%s*$", "%1")
 	box.Text = ""
+	if self._ghostLbl then
+		self._ghostLbl.Text = ""
+	end
 	if self._suggestFrame then
 		self._suggestFrame.Visible = false
 	end
@@ -345,10 +369,31 @@ function CmdrClient:_buildUI()
 	promptLbl.Text = self._promptPrefix
 	promptLbl.Parent = promptRow
 
+	local inputWrap = Instance.new("Frame")
+	inputWrap.Name = "InputWrap"
+	inputWrap.LayoutOrder = 2
+	inputWrap.Size = UDim2.new(0, 0, 1, 0)
+	inputWrap.BackgroundTransparency = 1
+	inputWrap.Parent = promptRow
+	local flex = Instance.new("UIFlexItem")
+	flex.FlexMode = Enum.UIFlexMode.Fill
+	flex.Parent = inputWrap
+
+	local ghostLbl = Instance.new("TextLabel")
+	ghostLbl.Name = "GhostHint"
+	ghostLbl.Size = UDim2.new(1, 0, 1, 0)
+	ghostLbl.BackgroundTransparency = 1
+	ghostLbl.Font = Enum.Font.Code
+	ghostLbl.TextSize = 13
+	ghostLbl.TextXAlignment = Enum.TextXAlignment.Left
+	ghostLbl.TextColor3 = Color3.fromRGB(95, 95, 95)
+	ghostLbl.Text = ""
+	ghostLbl.ZIndex = 1
+	ghostLbl.Parent = inputWrap
+
 	local input = Instance.new("TextBox")
 	input.Name = "Input"
-	input.LayoutOrder = 2
-	input.Size = UDim2.new(0, 0, 1, 0)
+	input.Size = UDim2.new(1, 0, 1, 0)
 	input.BackgroundTransparency = 1
 	input.BorderSizePixel = 0
 	input.TextColor3 = Color3.fromRGB(240, 240, 240)
@@ -358,10 +403,8 @@ function CmdrClient:_buildUI()
 	input.TextXAlignment = Enum.TextXAlignment.Left
 	input.ClearTextOnFocus = false
 	input.Text = ""
-	input.Parent = promptRow
-	local flex = Instance.new("UIFlexItem")
-	flex.FlexMode = Enum.UIFlexMode.Fill
-	flex.Parent = input
+	input.ZIndex = 2
+	input.Parent = inputWrap
 
 	local suggest = Instance.new("Frame")
 	suggest.Name = "Suggestions"
@@ -446,11 +489,11 @@ function CmdrClient:_buildUI()
 		end
 	end)
 
-	self._frame, self._modalBtn, self._output, self._input, self._suggestFrame = frame, modalBtn, out, input, suggest
+	self._frame, self._modalBtn, self._output, self._input, self._ghostLbl, self._suggestFrame = frame, modalBtn, out, input, ghostLbl, suggest
 
 	self._trove:Connect(input:GetPropertyChangedSignal("Text"), function()
-		if string.find(input.Text, "`", 1, true) then
-			input.Text = string.gsub(input.Text, "`", "")
+		if string.find(input.Text, "[`\t]") then
+			input.Text = string.gsub(input.Text, "[`\t]", "")
 			return
 		end
 		self:_updateSuggestions(input.Text)
@@ -491,7 +534,7 @@ function CmdrClient:Init()
 		if io.KeyCode == Enum.KeyCode.Escape then
 			self:_setVisible(false)
 		elseif io.KeyCode == Enum.KeyCode.Tab and self._topSuggestion then
-			self._input.Text = self._topSuggestion .. " "
+			self._input.Text = self._topSuggestion
 			self._input.CursorPosition = #self._input.Text + 1
 			self:_updateSuggestions(self._input.Text)
 		elseif io.KeyCode == Enum.KeyCode.Up and #self._history > 0 then
