@@ -267,10 +267,12 @@ function CmdrClient:_buildUI()
 
 	local rowLayout = Instance.new("UIListLayout")
 	rowLayout.FillDirection = Enum.FillDirection.Horizontal
+	rowLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	rowLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 	rowLayout.Parent = promptRow
 
 	local promptLbl = Instance.new("TextLabel")
+	promptLbl.LayoutOrder = 1
 	promptLbl.Size = UDim2.new(0, 0, 1, 0)
 	promptLbl.AutomaticSize = Enum.AutomaticSize.X
 	promptLbl.BackgroundTransparency = 1
@@ -283,7 +285,8 @@ function CmdrClient:_buildUI()
 
 	local input = Instance.new("TextBox")
 	input.Name = "Input"
-	input.Size = UDim2.new(1, 0, 1, 0)
+	input.LayoutOrder = 2
+	input.Size = UDim2.new(0, 0, 1, 0)
 	input.BackgroundTransparency = 1
 	input.BorderSizePixel = 0
 	input.TextColor3 = Color3.fromRGB(240, 240, 240)
