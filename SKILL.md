@@ -51,6 +51,17 @@ return {
     1. `scripts/install_core_libs.luau` (`ProfileStore` + `Promise`)
     2. `scripts/update_core.luau` (всё ядро `TemplateCore_Shared`, `TemplateCore_Server`, `StarterPlayerScripts.Load`)
     3. `scripts/install_game_scaffold.luau` (игровые папки `Modules`, `Configs`, `Assets`, `Storage` и `StarterGui.MainGUI` — не перезаписывает существующие!)
+  - **Проверка существующей логики (Rewrite / Migration Mode):**
+    - Сразу после установки (или до неё) просканируй `ServerScriptService`, `StarterPlayerScripts`, `StarterCharacterScripts`, `ReplicatedStorage`, `StarterGui` на наличие **старых скриптов игры** (не относящихся к `TemplateCore_*`).
+    - Если найдена существующая игровая логика — **ОБЯЗАТЕЛЬНО** кратко перечисли найденные скрипты и предложи пользователю:
+      > «В проекте найдена существующая игровая логика (...). Хочешь переписать (мигрировать) её на архитектуру `roblox-game-template2` (`Init`/`Start`, `Blink`, `Trove`, `ProfileStore`, `UIController`), чтобы весь геймплей остался прежним, но без утечек памяти и на новом ядре?»
+    - При согласии пользователя выполняй **Безопасный Rewrite**:
+      1. Сначала скопируй/перемести оригинальные старые скрипты в `ServerStorage.Storage.Backups.LegacyScripts` (выключив их `Disabled = true`), чтобы ничего не потерять.
+      2. Перенеси серверную логику в `ServerScriptService.Modules.<ServiceName>` (с `Priority`, `Init()`, `Start()`, `Trove`, `--!strict`).
+      3. Перенеси клиентскую логику в `ReplicatedStorage.Modules.Client.<ControllerName>` и общие данные/типы в `ReplicatedStorage.Modules.Shared` / `ReplicatedStorage.Configs`.
+      4. Замени старые `RemoteEvent`/`RemoteFunction`/`Networker`/`Net` на `Blink` (`Blink.RegisterCustom` или встроенные события).
+      5. Замени старый `DataStoreService` на `DataManager` (`ProfileStore`), а `BindableEvent` на `Signal`.
+      6. Сохрани 100% исходного геймплея, баланса, UI и фич, затем проверь запуск в Playtest (без ошибок в Output).
 - **Случай B: темплейт есть, но `sharedVersion ~= TARGET_VERSION` или `serverVersion ~= TARGET_VERSION` (устаревшая версия):**
   - Сообщи текущую версию в плейсе и целевую `TARGET_VERSION`, и предложи обновить **только ядро** (`TemplateCore_Shared`, `TemplateCore_Server`, `StarterPlayerScripts.Load`), **не трогая** `Modules`, `Configs`, `Assets`, `Storage`, `MainGUI`.
   - После подтверждения выполни через `execute_luau` **только** `scripts/install_core_libs.luau` и `scripts/update_core.luau` (НЕ запускай `install_game_scaffold.luau`).
