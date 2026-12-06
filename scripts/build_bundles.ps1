@@ -212,35 +212,40 @@ if not StarterGui:FindFirstChild("MainGUI") then
 	hud.Parent = mainGui
 end
 
--- Apply native Studio ExplorerIconContent to template folders
-local ICON_BASE = "rbxasset://studio_svg_textures/Shared/InsertableObjects/Dark/Standard/"
+-- Apply official Auto Icon custom folder icons (Dark theme)
 local ICON_MAP = {
-	TemplateCore_Shared = "PackageLink.png",
-	TemplateCore_Server = "ServerScriptService.png",
-	CoreServices = "Script.png",
-	Packages = "PackageLink.png",
-	Modules = "ModuleScript.png",
-	Systems = "Script.png",
-	Utils = "Configuration.png",
-	Storage = "DataStoreService.png",
-	Assets = "MeshPart.png",
-	SFX = "Sound.png",
-	Music = "SoundGroup.png",
-	VFX = "ParticleEmitter.png",
-	UI = "ScreenGui.png",
-	Billboards = "BillboardGui.png",
-	Weapons = "Tool.png",
-	Templates = "Model.png",
-	Items = "Backpack.png",
-	Maps = "Terrain.png",
-	Backups = "Archive.png",
+	TemplateCore_Shared = "rbxassetid://73434857976791",
+	TemplateCore_Server = "rbxassetid://120456450974242",
+	CoreServices = "rbxassetid://120456450974242",
+	Packages = "rbxassetid://84802354212406",
+	Modules = "rbxassetid://134922240244884",
+	Systems = "rbxassetid://104891824128961",
+	Utils = "rbxassetid://72825198891116",
+	Storage = "rbxassetid://77363428638043",
+	Assets = "rbxassetid://134216490588211",
+	SFX = "rbxassetid://128666852404235",
+	Music = "rbxassetid://106089375849635",
+	VFX = "rbxassetid://85362887817443",
+	UI = "rbxassetid://122516271455273",
+	Billboards = "rbxassetid://84101329097431",
+	Weapons = "rbxassetid://80347879460390",
+	Templates = "rbxassetid://75792943846101",
+	Items = "rbxassetid://80134353469933",
+	Maps = "rbxassetid://83549485715675",
+	Backups = "rbxassetid://87613068626597",
+	LegacyScripts = "rbxassetid://74930018754283",
 }
 for _, root in { ReplicatedFirst, ReplicatedStorage, ServerScriptService, ServerStorage } do
 	for _, desc in root:GetDescendants() do
-		if desc:IsA("Folder") and ICON_MAP[desc.Name] then
-			pcall(function()
-				(desc :: any).ExplorerIconContent = Content.fromUri(ICON_BASE .. ICON_MAP[desc.Name])
-			end)
+		if desc:IsA("Folder") then
+			local uri = if desc == ReplicatedStorage:FindFirstChild("Storage")
+				then "rbxassetid://92852935825898"
+				else ICON_MAP[desc.Name]
+			if uri then
+				pcall(function()
+					(desc :: any).ExplorerIconContent = Content.fromUri(uri)
+				end)
+			end
 		end
 	end
 end
