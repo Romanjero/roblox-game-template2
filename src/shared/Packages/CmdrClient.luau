@@ -214,16 +214,8 @@ function CmdrClient:_updateSuggestions(rawText: string)
 		end
 	end
 
-	if ghost and firstHint then
-		if not hasSpace then
-			if string.lower(rawText) == firstHint.name then
-				ghost.Text = rawText .. string.sub(firstHint.usage, #firstHint.name + 1)
-			else
-				ghost.Text = rawText .. string.sub(firstHint.name, #rawText + 1)
-			end
-		elseif #rawText < #firstHint.usage and string.sub(string.lower(firstHint.usage), 1, #rawText) == string.lower(rawText) then
-			ghost.Text = rawText .. string.sub(firstHint.usage, #rawText + 1)
-		end
+	if ghost and firstHint and not hasSpace and #rawText < #firstHint.name then
+		ghost.Text = rawText .. string.sub(firstHint.name, #rawText + 1)
 	end
 
 	sf.Visible = matches > 0
