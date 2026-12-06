@@ -1047,6 +1047,12 @@ local CmdrClient = {
 	_suggestDesc = nil :: TextLabel?,
 	_suggestList = nil :: ScrollingFrame?,
 	_topCompletion = nil :: string?,
+	_candidates = {} :: { string },
+	_candidateBtns = {} :: { TextButton },
+	_selectedIdx = 1,
+	_isCommandMode = false,
+	_currentWord = "",
+	_rawText = "",
 	_replacePrefix = "",
 	_promptPrefix = "player> ",
 	_fps = 60,
@@ -1148,6 +1154,55 @@ function CmdrClient:_runFastfetch()
 	end
 end
 
+function CmdrClient:_selectCandidate(idx: number)
+	local count = #self._candidates
+	if count == 0 then
+		return
+	end
+	if idx < 1 then
+		idx = count
+	elseif idx > count then
+		idx = 1
+	end
+	self._selectedIdx = idx
+	local chosen = self._candidates[idx]
+	self._topCompletion = chosen
+
+	for i, btn in self._candidateBtns do
+		btn.BackgroundColor3 = if i == idx then Color3.fromRGB(58, 58, 58) else Color3.fromRGB(36, 36, 36)
+		btn.BackgroundTransparency = if i == idx then 0.1 else 0.35
+	end
+
+	if self._isCommandMode and self._suggestTitle and self._suggestDesc then
+		local def = COMMAND_BY_NAME[chosen]
+		if def then
+			self._suggestTitle.Text = string.format('<b>%s</b>  <font color="#9E9E9E" size="11">command</font>', def.name)
+			self._suggestDesc.Text = def.desc
+		end
+	end
+
+	if self._ghostLbl then
+		if #self._currentWord < #chosen and string.sub(string.lower(chosen), 1, #self._currentWord) == string.lower(self._currentWord) then
+			self._ghostLbl.Text = self._rawText .. string.sub(chosen, #self._currentWord + 1)
+		else
+			self._ghostLbl.Text = ""
+		end
+	end
+
+	local listFrame = self._suggestList
+	if listFrame then
+		local itemTop = (idx - 1) * 22
+		local itemBot = itemTop + 22
+		local viewTop = listFrame.CanvasPosition.Y
+		local viewBot = viewTop + listFrame.AbsoluteSize.Y
+		if itemTop < viewTop then
+			listFrame.CanvasPosition = Vector2.new(0, itemTop)
+		elseif itemBot > viewBot then
+			listFrame.CanvasPosition = Vector2.new(0, itemBot - listFrame.AbsoluteSize.Y)
+		end
+	end
+end
+
 function CmdrClient:_updateSuggestions(rawText: string)
 	local card = self._suggestCard
 	local listFrame = self._suggestList
@@ -1164,6 +1219,12 @@ function CmdrClient:_updateSuggestions(rawText: string)
 		end
 	end
 	self._topCompletion = nil
+	self._candidates = {}
+	self._candidateBtns = {}
+	self._selectedIdx = 1
+	self._isCommandMode = false
+	self._currentWord = ""
+	self._rawText = rawText
 	self._replacePrefix = ""
 	if ghost then
 		ghost.Text = ""
@@ -1254,12 +1315,9 @@ function CmdrClient:_updateSuggestions(rawText: string)
 	descLbl.Text = headerDesc
 
 	self._replacePrefix = prefixBeforeWord
-	if #candidates > 0 then
-		self._topCompletion = candidates[1]
-		if ghost and #currentWord < #candidates[1] and string.sub(string.lower(candidates[1]), 1, #currentWord) == string.lower(currentWord) then
-			ghost.Text = rawText .. string.sub(candidates[1], #currentWord + 1)
-		end
-	end
+	self._candidates = candidates
+	self._isCommandMode = (#tokens == 1 and not endsWithSpace)
+	self._currentWord = currentWord
 
 	for idx, cand in candidates do
 		local btn = Instance.new("TextButton")
@@ -1274,6 +1332,7 @@ function CmdrClient:_updateSuggestions(rawText: string)
 		btn.Text = "  " .. cand
 		btn.ZIndex = 2
 		btn.Parent = listFrame
+		table.insert(self._candidateBtns, btn)
 		btn.Activated:Connect(function()
 			if self._input then
 				self._input.Text = self._replacePrefix .. cand
@@ -1282,6 +1341,10 @@ function CmdrClient:_updateSuggestions(rawText: string)
 				self:_updateSuggestions(self._input.Text)
 			end
 		end)
+	end
+
+	if #candidates > 0 then
+		self:_selectCandidate(1)
 	end
 
 	local listH = math.min(#candidates, 8) * 22
@@ -1645,14 +1708,22 @@ function CmdrClient:Init()
 			self._input.Text = self._replacePrefix .. self._topCompletion
 			self._input.CursorPosition = #self._input.Text + 1
 			self:_updateSuggestions(self._input.Text)
-		elseif io.KeyCode == Enum.KeyCode.Up and #self._history > 0 then
-			self._historyIndex = math.max(1, self._historyIndex - 1)
-			self._input.Text = self._history[self._historyIndex] or ""
-			self._input.CursorPosition = #self._input.Text + 1
-		elseif io.KeyCode == Enum.KeyCode.Down and #self._history > 0 then
-			self._historyIndex = math.min(#self._history + 1, self._historyIndex + 1)
-			self._input.Text = self._history[self._historyIndex] or ""
-			self._input.CursorPosition = #self._input.Text + 1
+		elseif io.KeyCode == Enum.KeyCode.Up then
+			if self._suggestCard and self._suggestCard.Visible and #self._candidates > 0 then
+				self:_selectCandidate(self._selectedIdx - 1)
+			elseif #self._history > 0 then
+				self._historyIndex = math.max(1, self._historyIndex - 1)
+				self._input.Text = self._history[self._historyIndex] or ""
+				self._input.CursorPosition = #self._input.Text + 1
+			end
+		elseif io.KeyCode == Enum.KeyCode.Down then
+			if self._suggestCard and self._suggestCard.Visible and #self._candidates > 0 then
+				self:_selectCandidate(self._selectedIdx + 1)
+			elseif #self._history > 0 then
+				self._historyIndex = math.min(#self._history + 1, self._historyIndex + 1)
+				self._input.Text = self._history[self._historyIndex] or ""
+				self._input.CursorPosition = #self._input.Text + 1
+			end
 		end
 	end)
 end
