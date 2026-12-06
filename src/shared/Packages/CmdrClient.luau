@@ -4,17 +4,25 @@
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local Stats = game:GetService("Stats")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Blink = require(script.Parent.Blink)
+local Chrono = require(script.Parent.Chrono)
 local Trove = require(script.Parent.Trove)
+local Format = require(script.Parent.Parent.Utils.Format)
 local Version = require(script.Parent.Parent.Version)
 
 type CommandHint = { name: string, usage: string }
 
 local COMMAND_HINTS: { CommandHint } = {
 	{ name = "help", usage = "help [cmd]" },
+	{ name = "fastfetch", usage = "fastfetch (Roblox system info)" },
+	{ name = "clear", usage = "clear (clear console log)" },
+	{ name = "cls", usage = "cls (clear console log)" },
+	{ name = "resetui", usage = "resetui (reset size & center)" },
+	{ name = "center", usage = "center (reset size & center)" },
 	{ name = "version", usage = "version" },
 	{ name = "admin", usage = "admin <add|remove|list> [username]" },
 	{ name = "stat", usage = "stat <get|set|add> <player> <key> [value]" },
@@ -26,11 +34,27 @@ local COMMAND_HINTS: { CommandHint } = {
 	{ name = "chrono", usage = "chrono <on|off|status>" },
 	{ name = "kick", usage = 'kick <player> ["reason"]' },
 	{ name = "resetdata", usage = "resetdata <player|me>" },
-	{ name = "clear", usage = "clear" },
-	{ name = "cls", usage = "cls" },
 }
 
+local DEFAULT_SIZE = UDim2.new(0, 560, 0, 300)
+local DEFAULT_POS = UDim2.new(0.5, -280, 0.5, -150)
 local MIN_W, MIN_H = 300, 150
+
+-- White tilted Roblox Studio square logo (12 lines, 22 chars wide)
+local ROBLOX_LOGO = {
+	"        .▄▄█████▄     ",
+	"      ▄████████████▄  ",
+	"    ▄███████████████▌ ",
+	"   ███████▀▀▀▀███████ ",
+	"  ███████      ██████ ",
+	" ▐██████       ██████▌",
+	"  ██████      ███████ ",
+	"  ███████▄▄▄▄███████  ",
+	"   ▀███████████████   ",
+	"     ▀███████████▀    ",
+	"       ▀▀█████▀▀      ",
+	"                      ",
+}
 
 local CmdrClient = {
 	ActivationKeys = { [Enum.KeyCode.Backquote] = true, [Enum.KeyCode.F2] = true },
@@ -44,20 +68,22 @@ local CmdrClient = {
 	_suggestFrame = nil :: Frame?,
 	_topSuggestion = nil :: string?,
 	_promptPrefix = "player> ",
+	_fps = 60,
 }
 
-function CmdrClient:_appendLine(text: string, color: Color3?)
+function CmdrClient:_appendLine(text: string, color: Color3?, richText: boolean?)
 	local out = self._output
 	if not out then
 		return
 	end
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, -12, 0, 17)
+	lbl.Size = UDim2.new(1, -10, 0, 15)
 	lbl.AutomaticSize = Enum.AutomaticSize.Y
 	lbl.BackgroundTransparency = 1
 	lbl.Font = Enum.Font.Code
-	lbl.TextSize = 14
+	lbl.TextSize = 13
 	lbl.TextWrapped = true
+	lbl.RichText = richText == true
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
 	lbl.TextColor3 = color or Color3.fromRGB(210, 210, 210)
 	lbl.Text = text
@@ -78,6 +104,47 @@ function CmdrClient:_clearOutput()
 		if child:IsA("TextLabel") then
 			child:Destroy()
 		end
+	end
+end
+
+function CmdrClient:_resetUI()
+	if self._frame then
+		self._frame.Size = DEFAULT_SIZE
+		self._frame.Position = DEFAULT_POS
+	end
+end
+
+function CmdrClient:_runFastfetch()
+	local lp = Players.LocalPlayer
+	local cam = Workspace.CurrentCamera
+	local vp = if cam then cam.ViewportSize else Vector2.zero
+	local pingMs = math.round(lp:GetNetworkPing() * 1000)
+	local memMb = math.round(Stats:GetTotalMemoryUsageMb())
+	local envName = if RunService:IsStudio() then "Roblox Studio" else "Roblox Client"
+	local chronoState = if Chrono.Enabled then string.format("ON (%dHz)", Chrono.TickRate) else "OFF"
+	local header = string.format("%s@roblox", string.lower(lp.Name))
+	local sep = string.rep("-", #header)
+
+	local info: { string } = {
+		string.format('<font color="#4DA6FF"><b>%s</b></font>', header),
+		string.format('<font color="#666666">%s</font>', sep),
+		string.format('<font color="#4DA6FF"><b>Template</b></font>: roblox-game-template2 v%s', Version.Version),
+		string.format('<font color="#4DA6FF"><b>Env</b></font>: %s', envName),
+		string.format('<font color="#4DA6FF"><b>Place</b></font>: %d (Universe %d)', game.PlaceId, game.GameId),
+		string.format('<font color="#4DA6FF"><b>Players</b></font>: %d / %d', #Players:GetPlayers(), Players.MaxPlayers),
+		string.format('<font color="#4DA6FF"><b>FPS</b></font>: %d fps  |  <font color="#4DA6FF"><b>Ping</b></font>: %d ms', self._fps, pingMs),
+		string.format('<font color="#4DA6FF"><b>Memory</b></font>: %d MB  |  <font color="#4DA6FF"><b>Instances</b></font>: %s', memMb, Format.Commas(Stats.InstanceCount)),
+		string.format('<font color="#4DA6FF"><b>Resolution</b></font>: %dx%d', math.round(vp.X), math.round(vp.Y)),
+		string.format('<font color="#4DA6FF"><b>Net / Rep</b></font>: Blink + Chrono %s', chronoState),
+		string.format('<font color="#4DA6FF"><b>Uptime</b></font>: %s', Format.Time(Workspace.DistributedGameTime)),
+		'<font color="#FFFFFF">███</font><font color="#4DA6FF">███</font><font color="#55EB82">███</font><font color="#E5C542">███</font><font color="#FF5F5F">███</font><font color="#B478FF">███</font>',
+	}
+
+	for i = 1, #ROBLOX_LOGO do
+		local logoLine = ROBLOX_LOGO[i]
+		local rightLine = info[i] or ""
+		local line = string.format('<font color="#FFFFFF">%s</font>  %s', logoLine, rightLine)
+		self:_appendLine(line, Color3.fromRGB(220, 220, 220), true)
 	end
 end
 
@@ -114,7 +181,7 @@ function CmdrClient:_updateSuggestions(rawText: string)
 			end
 			if matches <= 6 then
 				local btn = Instance.new("TextButton")
-				btn.Size = UDim2.new(1, 0, 0, 22)
+				btn.Size = UDim2.new(1, 0, 0, 20)
 				btn.BackgroundColor3 = if matches == 1 then Color3.fromRGB(24, 24, 24) else Color3.fromRGB(10, 10, 10)
 				btn.BorderSizePixel = 0
 				btn.Font = Enum.Font.Code
@@ -137,7 +204,7 @@ function CmdrClient:_updateSuggestions(rawText: string)
 	end
 
 	sf.Visible = matches > 0
-	sf.Size = UDim2.new(1, 0, 0, math.min(matches, 6) * 22)
+	sf.Size = UDim2.new(1, 0, 0, math.min(matches, 6) * 20)
 end
 
 function CmdrClient:_submitCommand()
@@ -160,11 +227,17 @@ function CmdrClient:_submitCommand()
 	local lower = string.lower(text)
 	if lower == "clear" or lower == "cls" then
 		self:_clearOutput()
-		return
+	elseif lower == "resetui" or lower == "center" or lower == "reset" then
+		self:_resetUI()
+		self:_appendLine("Console size and position reset.", Color3.fromRGB(140, 140, 140))
+	elseif lower == "fastfetch" or lower == "fetch" or lower == "neofetch" then
+		self:_appendLine(self._promptPrefix .. text, Color3.fromRGB(145, 145, 145))
+		self:_runFastfetch()
+	else
+		self:_appendLine(self._promptPrefix .. text, Color3.fromRGB(145, 145, 145))
+		Blink.Client.CmdrExecute(text)
 	end
 
-	self:_appendLine(self._promptPrefix .. text, Color3.fromRGB(165, 165, 165))
-	Blink.Client.CmdrExecute(text)
 	task.defer(function()
 		if frame.Visible then
 			box:CaptureFocus()
@@ -180,7 +253,6 @@ function CmdrClient:_setVisible(visible: boolean)
 		return
 	end
 
-	-- Prevent 1-frame camera pitch jump when Modal unlocks/relocks cursor in LockFirstPerson
 	local cam = Workspace.CurrentCamera
 	local savedCF = if cam then cam.CFrame else nil
 
@@ -232,8 +304,8 @@ function CmdrClient:_buildUI()
 
 	local frame = Instance.new("Frame")
 	frame.Name = "Console"
-	frame.Size = UDim2.new(0, 560, 0, 300)
-	frame.Position = UDim2.new(0.5, -280, 0.5, -150)
+	frame.Size = DEFAULT_SIZE
+	frame.Position = DEFAULT_POS
 	frame.BackgroundColor3 = Color3.fromRGB(6, 6, 6)
 	frame.BackgroundTransparency = 0.08
 	frame.BorderSizePixel = 0
@@ -243,8 +315,8 @@ function CmdrClient:_buildUI()
 
 	local out = Instance.new("ScrollingFrame")
 	out.Name = "Log"
-	out.Size = UDim2.new(1, -16, 1, -40)
-	out.Position = UDim2.new(0, 8, 0, 8)
+	out.Size = UDim2.new(1, -16, 1, -36)
+	out.Position = UDim2.new(0, 8, 0, 6)
 	out.BackgroundTransparency = 1
 	out.BorderSizePixel = 0
 	out.ScrollBarThickness = 4
@@ -253,14 +325,13 @@ function CmdrClient:_buildUI()
 	out.CanvasSize = UDim2.new(0, 0, 0, 0)
 	out.Parent = frame
 	local list = Instance.new("UIListLayout")
-	list.Padding = UDim.new(0, 2)
+	list.Padding = UDim.new(0, 0)
 	list.Parent = out
 
-	-- Bottom prompt row: [romanjero> ][input...]
 	local promptRow = Instance.new("Frame")
 	promptRow.Name = "PromptRow"
-	promptRow.Size = UDim2.new(1, -16, 0, 24)
-	promptRow.Position = UDim2.new(0, 8, 1, -28)
+	promptRow.Size = UDim2.new(1, -16, 0, 22)
+	promptRow.Position = UDim2.new(0, 8, 1, -26)
 	promptRow.BackgroundTransparency = 1
 	promptRow.ClipsDescendants = true
 	promptRow.Parent = frame
@@ -277,7 +348,7 @@ function CmdrClient:_buildUI()
 	promptLbl.AutomaticSize = Enum.AutomaticSize.X
 	promptLbl.BackgroundTransparency = 1
 	promptLbl.Font = Enum.Font.Code
-	promptLbl.TextSize = 14
+	promptLbl.TextSize = 13
 	promptLbl.TextXAlignment = Enum.TextXAlignment.Left
 	promptLbl.TextColor3 = Color3.fromRGB(130, 130, 130)
 	promptLbl.Text = self._promptPrefix
@@ -292,7 +363,7 @@ function CmdrClient:_buildUI()
 	input.TextColor3 = Color3.fromRGB(240, 240, 240)
 	input.PlaceholderText = ""
 	input.Font = Enum.Font.Code
-	input.TextSize = 14
+	input.TextSize = 13
 	input.TextXAlignment = Enum.TextXAlignment.Left
 	input.ClearTextOnFocus = false
 	input.Text = ""
@@ -301,7 +372,6 @@ function CmdrClient:_buildUI()
 	flex.FlexMode = Enum.UIFlexMode.Fill
 	flex.Parent = input
 
-	-- Autocomplete dropdown below frame
 	local suggest = Instance.new("Frame")
 	suggest.Name = "Suggestions"
 	suggest.Position = UDim2.new(0, 0, 1, 2)
@@ -314,17 +384,13 @@ function CmdrClient:_buildUI()
 	local sl = Instance.new("UIListLayout")
 	sl.Parent = suggest
 
-	-- Drag & Edge/Corner Resize (GuiInset-compensated, zero jump!)
 	local mode: string? = nil
 	local startMouse = Vector2.zero
 	local startPosPx = Vector2.zero
 	local startSizePx = Vector2.zero
 
 	local function beginOp(op: string, io: InputObject)
-		if io.UserInputType ~= Enum.UserInputType.MouseButton1 then
-			return
-		end
-		if mode ~= nil then
+		if io.UserInputType ~= Enum.UserInputType.MouseButton1 or mode ~= nil then
 			return
 		end
 		local inset = GuiService:GetGuiInset()
@@ -348,13 +414,11 @@ function CmdrClient:_buildUI()
 		end)
 	end
 
-	-- Resize handles first (higher priority than body drag)
 	makeHandle("ResizeCorner", UDim2.new(0, 16, 0, 16), UDim2.new(1, -12, 1, -12), "corner")
 	makeHandle("ResizeRight", UDim2.new(0, 8, 1, -16), UDim2.new(1, -4, 0, 0), "right")
 	makeHandle("ResizeLeft", UDim2.new(0, 8, 1, -16), UDim2.new(0, -4, 0, 0), "left")
 	makeHandle("ResizeBottom", UDim2.new(1, -24, 0, 8), UDim2.new(0, 8, 1, -4), "bottom")
 	makeHandle("ResizeTop", UDim2.new(1, -16, 0, 8), UDim2.new(0, 8, 0, -4), "top")
-
 	self._trove:Connect(frame.InputBegan, function(io)
 		beginOp("drag", io)
 	end)
@@ -410,6 +474,12 @@ end
 
 function CmdrClient:Init()
 	self:_buildUI()
+
+	local smoothDt = 1 / 60
+	self._trove:Connect(RunService.RenderStepped, function(dt: number)
+		smoothDt += (dt - smoothDt) * 0.1
+		self._fps = math.round(1 / math.max(smoothDt, 1e-4))
+	end)
 
 	self._trove:Add(Blink.Client.OnCmdrOutput(function(msg: string, isError: boolean)
 		self:_appendLine(msg, if isError then Color3.fromRGB(235, 90, 90) else Color3.fromRGB(215, 215, 215))
