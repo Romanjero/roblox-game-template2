@@ -41,18 +41,21 @@ local DEFAULT_POS = UDim2.new(0.5, -280, 0.5, -150)
 local MIN_W, MIN_H = 300, 150
 
 local ROBLOX_LOGO = {
-	"     oo/:-`             ",
-	"    /sssssssso+/-.`     ",
-	"   `ssssssssssssssssso/.",
-	"   /sssssssssssssssssss-",
-	"   sssssss:+ossssssssso ",
-	"     `-:/:     `.:/+ss. ",
-	" `so+/-.`     -/:.`     ",
-	" ossssssssso/:sssssss`  ",
-	".sssssssssssssssssss+   ",
-	"-/osssssssssssssssss`   ",
-	"     `.:/+sssssssss/    ",
-	"             .-:+os`    ",
+	"      O#Oo:.                  ",
+	"     .@@@@@@@@#Oo::.          ",
+	"     #@@@@@@@@@@@@@@@##Oo:.   ",
+	"    :@@@@@@@@@@@@@@@@@@@@@@@@o",
+	"    #@@@@@@@@@@@@@@@@@@@@@@@@.",
+	"   :@@@@@@@@#oO#@@@@@@@@@@@@O ",
+	"    ..:oO#@@.    ..:oO#@@@@@. ",
+	"  .:.                    .::  ",
+	"  @@@@#OOo:.      @##Oo:.     ",
+	" o@@@@@@@@@@@@#OoO@@@@@@@@o   ",
+	".@@@@@@@@@@@@@@@@@@@@@@@@@    ",
+	"o@@@@@@@@@@@@@@@@@@@@@@@@o    ",
+	"  ..:oO#@@@@@@@@@@@@@@@@#     ",
+	"          .:ooO#@@@@@@@@:     ",
+	"                 ..:oO#O      ",
 }
 
 local CmdrClient = {
