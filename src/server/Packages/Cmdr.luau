@@ -416,7 +416,7 @@ function Cmdr:Init(dataManager: any?)
 	end)
 
 	-- Load extra admins from ReplicatedStorage.Configs.AdminConfig if present
-	local configs = ReplicatedStorage:FindFirstChild("Configs")
+	local configs = ReplicatedStorage:FindFirstChild("Storage") or ReplicatedStorage:FindFirstChild("Configs")
 	local adminCfgMod = configs and configs:FindFirstChild("AdminConfig")
 	if adminCfgMod and adminCfgMod:IsA("ModuleScript") then
 		local ok, cfg = pcall(require, adminCfgMod)

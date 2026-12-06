@@ -46,7 +46,7 @@ local lastSentPos: { [Player]: Vector3 } = {}
 local remoteBuffers: { [number]: { Snapshot } } = {}
 
 local function loadConfig()
-	local configs = ReplicatedStorage:FindFirstChild("Configs")
+	local configs = ReplicatedStorage:FindFirstChild("Storage") or ReplicatedStorage:FindFirstChild("Configs")
 	local mod = configs and configs:FindFirstChild("ChronoConfig")
 	if mod and mod:IsA("ModuleScript") then
 		local ok, cfg = pcall(require, mod)

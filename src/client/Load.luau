@@ -9,6 +9,7 @@
 ]]
 
 local Players = game:GetService("Players")
+local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 if not game:IsLoaded() then
@@ -71,11 +72,7 @@ local function bootClient()
 	Chrono:Start()
 
 	local entries: { LoadedEntry } = {}
-	local modulesRoot = ReplicatedStorage:FindFirstChild("Modules")
-	if modulesRoot then
-		collectModules(modulesRoot:FindFirstChild("Shared"), entries)
-		collectModules(modulesRoot:FindFirstChild("Client"), entries)
-	end
+	collectModules(ReplicatedFirst:FindFirstChild("Modules"), entries)
 
 	table.sort(entries, function(a, b)
 		if a.Priority == b.Priority then

@@ -20,7 +20,7 @@ local Trove = require(CoreShared.Packages.Trove)
 local ProfileStore = require(script.Parent.Parent.Packages.ProfileStore)
 
 local function loadProfileSettings(): { DATA_KEY: string, PROFILE_TEMPLATE: { [string]: any } }
-	local configs = ReplicatedStorage:FindFirstChild("Configs")
+	local configs = ReplicatedStorage:FindFirstChild("Storage") or ReplicatedStorage:FindFirstChild("Configs")
 	local mod = configs and configs:FindFirstChild("ProfileSettings")
 	if mod and mod:IsA("ModuleScript") then
 		local ok, cfg = pcall(require, mod)

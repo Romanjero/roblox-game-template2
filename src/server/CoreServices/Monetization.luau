@@ -26,7 +26,7 @@ local Monetization = {
 }
 
 local function getConfig(): { Products: { [string]: { Id: number } }, Gamepasses: { [string]: { Id: number } } }
-	local configs = ReplicatedStorage:FindFirstChild("Configs")
+	local configs = ReplicatedStorage:FindFirstChild("Storage") or ReplicatedStorage:FindFirstChild("Configs")
 	local mod = configs and configs:FindFirstChild("MonetizationSettings")
 	if mod and mod:IsA("ModuleScript") then
 		local ok, cfg = pcall(require, mod)

@@ -92,14 +92,13 @@ return {
   - `CoreServices`: `DataManager`, `Monetization`, `Notification`, `AdminService`
 - `StarterPlayer.StarterPlayerScripts.Load` (`LocalScript`) — клиентский бутстраппер
 
-### Игровая часть (НЕ трогается при обновлении ядра!)
-- `ServerScriptService.Modules` — серверные игровые сервисы (`Init` / `Start`, `Priority`)
-- `ReplicatedStorage.Modules.Client` — клиентские игровые контроллеры (`Init` / `Start`, `Priority`)
-- `ReplicatedStorage.Modules.Shared` — общие игровые модули, классы, типы
-- `ReplicatedStorage.Configs` — `ProfileSettings`, `MonetizationSettings`, `ChronoConfig`, `AdminConfig`
+### Игровая часть (1-в-1 структура `Dumpster`, НЕ трогается при обновлении ядра!)
+- `ServerScriptService.Modules.Systems` и `ServerScriptService.Modules.Utils` — серверные игровые сервисы (`Init` / `Start`, `Priority`)
+- `ReplicatedFirst.Modules.Systems` и `ReplicatedFirst.Modules.Utils` — клиентские игровые контроллеры (`Init` / `Start`, `Priority`, как в `Dumpster`)
+- `ReplicatedStorage.Storage` — общие игровые конфиги (`ProfileSettings`, `MonetizationSettings`, `ChronoConfig`, `AdminConfig` и игровые `*Settings`)
 - `ReplicatedStorage.Assets` — `SFX`, `VFX`, `UI`, `Billboards`, `Music`
 - `ServerStorage.Storage` — `Templates`, `Items`, `Maps`, `Backups`
-- `StarterGui.MainGUI` — универсальный UI-каркас (`Buttons`, `Tabs`, `SideButtons`, `ContextHint`, `Notifications`, `Hud`)
+- `StarterGui.MainGUI` — чистый универсальный UI-каркас (`Notifications`, `SideButtons`, `Tabs`, `HUD`)
 
 ---
 
