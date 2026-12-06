@@ -341,7 +341,7 @@ function CmdrClient:_buildUI()
 	promptLbl.Font = Enum.Font.Code
 	promptLbl.TextSize = 13
 	promptLbl.TextXAlignment = Enum.TextXAlignment.Left
-	promptLbl.TextColor3 = Color3.fromRGB(130, 130, 130)
+	promptLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
 	promptLbl.Text = self._promptPrefix
 	promptLbl.Parent = promptRow
 
@@ -447,7 +447,6 @@ function CmdrClient:_buildUI()
 	end)
 
 	self._frame, self._modalBtn, self._output, self._input, self._suggestFrame = frame, modalBtn, out, input, suggest
-	self:_appendLine("v" .. Version.Version, Color3.fromRGB(70, 70, 70))
 
 	self._trove:Connect(input:GetPropertyChangedSignal("Text"), function()
 		if string.find(input.Text, "`", 1, true) then
