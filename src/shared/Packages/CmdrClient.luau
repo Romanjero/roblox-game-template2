@@ -71,8 +71,6 @@ local CmdrClient = {
 	_topSuggestion = nil :: string?,
 	_promptPrefix = "player> ",
 	_fps = 60,
-	_savedCamType = nil :: Enum.CameraType?,
-	_savedCamCF = nil :: CFrame?,
 }
 
 function CmdrClient:_appendLine(text: string, color: Color3?, richText: boolean?)
@@ -257,16 +255,10 @@ function CmdrClient:_setVisible(visible: boolean)
 		return
 	end
 
-	local cam = Workspace.CurrentCamera
+	frame.Visible = visible
+	modal.Visible = visible
+
 	if visible then
-		if cam then
-			self._savedCamType = cam.CameraType
-			self._savedCamCF = cam.CFrame
-			cam.CameraType = Enum.CameraType.Scriptable
-			cam.CFrame = self._savedCamCF
-		end
-		frame.Visible = true
-		modal.Visible = true
 		task.defer(function()
 			box.Text = string.gsub(box.Text, "`", "")
 			box:CaptureFocus()
@@ -275,30 +267,6 @@ function CmdrClient:_setVisible(visible: boolean)
 		box:ReleaseFocus()
 		if self._suggestFrame then
 			self._suggestFrame.Visible = false
-		end
-		frame.Visible = false
-		modal.Visible = false
-
-		local savedCF = self._savedCamCF
-		local savedType = self._savedCamType or Enum.CameraType.Custom
-		self._savedCamCF = nil
-		self._savedCamType = nil
-
-		if cam and savedCF then
-			cam.CameraType = savedType
-			cam.CFrame = savedCF
-			local framesLeft = 3
-			local bindName = "_CmdrCamRestore"
-			pcall(RunService.UnbindFromRenderStep, RunService, bindName)
-			RunService:BindToRenderStep(bindName, Enum.RenderPriority.Camera.Value + 1, function()
-				if Workspace.CurrentCamera == cam then
-					cam.CFrame = savedCF
-				end
-				framesLeft -= 1
-				if framesLeft <= 0 then
-					RunService:UnbindFromRenderStep(bindName)
-				end
-			end)
 		end
 	end
 end
