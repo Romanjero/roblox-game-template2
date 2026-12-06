@@ -2,7 +2,7 @@
 --!optimize 2
 
 local Version = table.freeze({
-	Version = "1.1.3",
+	Version = "1.1.4",
 	BuildDate = "2026-12-06",
 	TemplateName = "roblox-game-template2",
 	Packages = table.freeze({

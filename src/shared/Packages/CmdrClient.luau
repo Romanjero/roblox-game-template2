@@ -1,8 +1,11 @@
 --!strict
 --!optimize 2
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local Blink = require(script.Parent.Blink)
 local Trove = require(script.Parent.Trove)
@@ -27,7 +30,7 @@ local COMMAND_HINTS: { CommandHint } = {
 	{ name = "cls", usage = "cls" },
 }
 
-local MIN_W, MIN_H = 320, 160
+local MIN_W, MIN_H = 300, 150
 
 local CmdrClient = {
 	ActivationKeys = { [Enum.KeyCode.Backquote] = true, [Enum.KeyCode.F2] = true },
@@ -40,6 +43,7 @@ local CmdrClient = {
 	_input = nil :: TextBox?,
 	_suggestFrame = nil :: Frame?,
 	_topSuggestion = nil :: string?,
+	_promptPrefix = "player> ",
 }
 
 function CmdrClient:_appendLine(text: string, color: Color3?)
@@ -90,35 +94,42 @@ function CmdrClient:_updateSuggestions(rawText: string)
 	self._topSuggestion = nil
 
 	local trimmed = string.lower((string.gsub(rawText, "^%s+", "")))
-	if #trimmed == 0 or string.find(trimmed, " ", 1, true) then
+	if #trimmed == 0 then
 		sf.Visible = false
 		return
 	end
 
+	local cmdWord = string.match(trimmed, "^(%S+)") or ""
+	local hasSpace = string.find(trimmed, " ", 1, true) ~= nil
+
 	local matches = 0
 	for _, hint in COMMAND_HINTS do
-		if string.sub(hint.name, 1, #trimmed) == trimmed then
+		local matched = if hasSpace
+			then hint.name == cmdWord
+			else string.sub(hint.name, 1, #cmdWord) == cmdWord
+		if matched then
 			matches += 1
-			if matches == 1 then
+			if matches == 1 and not hasSpace then
 				self._topSuggestion = hint.name
 			end
 			if matches <= 6 then
 				local btn = Instance.new("TextButton")
-				btn.Size = UDim2.new(1, 0, 0, 20)
-				btn.BackgroundColor3 = if matches == 1 then Color3.fromRGB(28, 28, 28) else Color3.fromRGB(10, 10, 10)
+				btn.Size = UDim2.new(1, 0, 0, 22)
+				btn.BackgroundColor3 = if matches == 1 then Color3.fromRGB(24, 24, 24) else Color3.fromRGB(10, 10, 10)
 				btn.BorderSizePixel = 0
 				btn.Font = Enum.Font.Code
 				btn.TextSize = 13
 				btn.TextXAlignment = Enum.TextXAlignment.Left
-				btn.TextColor3 = Color3.fromRGB(200, 200, 200)
+				btn.TextColor3 = Color3.fromRGB(215, 215, 215)
 				btn.Text = string.format("  %-11s %s", hint.name, hint.usage)
+				btn.ZIndex = 2
 				btn.Parent = sf
 				btn.Activated:Connect(function()
 					if self._input then
 						self._input.Text = hint.name .. " "
 						self._input.CursorPosition = #self._input.Text + 1
 						self._input:CaptureFocus()
-						sf.Visible = false
+						self:_updateSuggestions(self._input.Text)
 					end
 				end)
 			end
@@ -126,7 +137,7 @@ function CmdrClient:_updateSuggestions(rawText: string)
 	end
 
 	sf.Visible = matches > 0
-	sf.Size = UDim2.new(1, 0, 0, math.min(matches, 6) * 20)
+	sf.Size = UDim2.new(1, 0, 0, math.min(matches, 6) * 22)
 end
 
 function CmdrClient:_submitCommand()
@@ -152,7 +163,7 @@ function CmdrClient:_submitCommand()
 		return
 	end
 
-	self:_appendLine("> " .. text, Color3.fromRGB(165, 165, 165))
+	self:_appendLine(self._promptPrefix .. text, Color3.fromRGB(165, 165, 165))
 	Blink.Client.CmdrExecute(text)
 	task.defer(function()
 		if frame.Visible then
@@ -168,8 +179,22 @@ function CmdrClient:_setVisible(visible: boolean)
 	if not frame or not box or not modal then
 		return
 	end
+
+	-- Prevent 1-frame camera pitch jump when Modal unlocks/relocks cursor in LockFirstPerson
+	local cam = Workspace.CurrentCamera
+	local savedCF = if cam then cam.CFrame else nil
+
 	frame.Visible = visible
 	modal.Visible = visible
+
+	if savedCF and cam then
+		RunService.RenderStepped:Once(function()
+			if Workspace.CurrentCamera == cam then
+				cam.CFrame = savedCF
+			end
+		end)
+	end
+
 	if visible then
 		task.defer(function()
 			box.Text = string.gsub(box.Text, "`", "")
@@ -184,12 +209,16 @@ function CmdrClient:_setVisible(visible: boolean)
 end
 
 function CmdrClient:_buildUI()
+	local localPlayer = Players.LocalPlayer
+	self._promptPrefix = string.lower(localPlayer.Name) .. "> "
+
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "CmdrConsole"
 	gui.ResetOnSpawn = false
 	gui.DisplayOrder = 1000
 	gui.IgnoreGuiInset = true
-	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = localPlayer:WaitForChild("PlayerGui")
 	self._trove:Add(gui)
 
 	local modalBtn = Instance.new("TextButton")
@@ -203,13 +232,27 @@ function CmdrClient:_buildUI()
 
 	local frame = Instance.new("Frame")
 	frame.Name = "Console"
-	frame.Size = UDim2.new(0, 580, 0, 320)
-	frame.Position = UDim2.new(0.5, -290, 0.5, -160)
+	frame.Size = UDim2.new(0, 560, 0, 300)
+	frame.Position = UDim2.new(0.5, -280, 0.5, -150)
 	frame.BackgroundColor3 = Color3.fromRGB(6, 6, 6)
 	frame.BackgroundTransparency = 0.08
 	frame.BorderSizePixel = 0
+	frame.Active = true
 	frame.Visible = false
 	frame.Parent = gui
+
+	-- Tiny subtle version watermark in top-right
+	local verLbl = Instance.new("TextLabel")
+	verLbl.Size = UDim2.new(0, 60, 0, 14)
+	verLbl.Position = UDim2.new(1, -66, 0, 4)
+	verLbl.BackgroundTransparency = 1
+	verLbl.Font = Enum.Font.Code
+	verLbl.TextSize = 10
+	verLbl.TextXAlignment = Enum.TextXAlignment.Right
+	verLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+	verLbl.TextTransparency = 0.78
+	verLbl.Text = "v" .. Version.Version
+	verLbl.Parent = frame
 
 	local out = Instance.new("ScrollingFrame")
 	out.Name = "Log"
@@ -218,7 +261,7 @@ function CmdrClient:_buildUI()
 	out.BackgroundTransparency = 1
 	out.BorderSizePixel = 0
 	out.ScrollBarThickness = 4
-	out.ScrollBarImageColor3 = Color3.fromRGB(60, 60, 60)
+	out.ScrollBarImageColor3 = Color3.fromRGB(55, 55, 55)
 	out.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	out.CanvasSize = UDim2.new(0, 0, 0, 0)
 	out.Parent = frame
@@ -226,22 +269,49 @@ function CmdrClient:_buildUI()
 	list.Padding = UDim.new(0, 2)
 	list.Parent = out
 
+	-- Bottom prompt row: [romanjero> ][input...]
+	local promptRow = Instance.new("Frame")
+	promptRow.Name = "PromptRow"
+	promptRow.Size = UDim2.new(1, -16, 0, 24)
+	promptRow.Position = UDim2.new(0, 8, 1, -28)
+	promptRow.BackgroundTransparency = 1
+	promptRow.ClipsDescendants = true
+	promptRow.Parent = frame
+
+	local rowLayout = Instance.new("UIListLayout")
+	rowLayout.FillDirection = Enum.FillDirection.Horizontal
+	rowLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	rowLayout.Parent = promptRow
+
+	local promptLbl = Instance.new("TextLabel")
+	promptLbl.Size = UDim2.new(0, 0, 1, 0)
+	promptLbl.AutomaticSize = Enum.AutomaticSize.X
+	promptLbl.BackgroundTransparency = 1
+	promptLbl.Font = Enum.Font.Code
+	promptLbl.TextSize = 14
+	promptLbl.TextXAlignment = Enum.TextXAlignment.Left
+	promptLbl.TextColor3 = Color3.fromRGB(130, 130, 130)
+	promptLbl.Text = self._promptPrefix
+	promptLbl.Parent = promptRow
+
 	local input = Instance.new("TextBox")
 	input.Name = "Input"
-	input.Size = UDim2.new(1, -16, 0, 24)
-	input.Position = UDim2.new(0, 8, 1, -28)
+	input.Size = UDim2.new(1, 0, 1, 0)
 	input.BackgroundTransparency = 1
 	input.BorderSizePixel = 0
 	input.TextColor3 = Color3.fromRGB(240, 240, 240)
-	input.PlaceholderText = "> "
-	input.PlaceholderColor3 = Color3.fromRGB(100, 100, 100)
+	input.PlaceholderText = ""
 	input.Font = Enum.Font.Code
 	input.TextSize = 14
 	input.TextXAlignment = Enum.TextXAlignment.Left
 	input.ClearTextOnFocus = false
 	input.Text = ""
-	input.Parent = frame
+	input.Parent = promptRow
+	local flex = Instance.new("UIFlexItem")
+	flex.FlexMode = Enum.UIFlexMode.Fill
+	flex.Parent = input
 
+	-- Autocomplete dropdown below frame
 	local suggest = Instance.new("Frame")
 	suggest.Name = "Suggestions"
 	suggest.Position = UDim2.new(0, 0, 1, 2)
@@ -254,19 +324,25 @@ function CmdrClient:_buildUI()
 	local sl = Instance.new("UIListLayout")
 	sl.Parent = suggest
 
-	-- Drag & edge/corner resize
+	-- Drag & Edge/Corner Resize (GuiInset-compensated, zero jump!)
 	local mode: string? = nil
-	local startMouse, startAbsPos, startAbsSize = Vector2.zero, Vector2.zero, Vector2.zero
+	local startMouse = Vector2.zero
+	local startPosPx = Vector2.zero
+	local startSizePx = Vector2.zero
+
 	local function beginOp(op: string, io: InputObject)
 		if io.UserInputType ~= Enum.UserInputType.MouseButton1 then
 			return
 		end
+		if mode ~= nil then
+			return
+		end
+		local inset = GuiService:GetGuiInset()
 		mode = op
-		startMouse = Vector2.new(io.Position.X, io.Position.Y)
-		startAbsPos = frame.AbsolutePosition
-		startAbsSize = frame.AbsoluteSize
+		startMouse = UserInputService:GetMouseLocation()
+		startPosPx = frame.AbsolutePosition + inset
+		startSizePx = frame.AbsoluteSize
 	end
-	self._trove:Connect(frame.InputBegan, function(io) beginOp("drag", io) end)
 
 	local function makeHandle(name: string, size: UDim2, pos: UDim2, op: string)
 		local h = Instance.new("Frame")
@@ -274,35 +350,49 @@ function CmdrClient:_buildUI()
 		h.Size = size
 		h.Position = pos
 		h.BackgroundTransparency = 1
-		h.ZIndex = 8
+		h.Active = true
+		h.ZIndex = 20
 		h.Parent = frame
-		self._trove:Connect(h.InputBegan, function(io) beginOp(op, io) end)
+		self._trove:Connect(h.InputBegan, function(io)
+			beginOp(op, io)
+		end)
 	end
-	makeHandle("ResizeRight", UDim2.new(0, 7, 1, -14), UDim2.new(1, -4, 0, 0), "right")
-	makeHandle("ResizeLeft", UDim2.new(0, 7, 1, -14), UDim2.new(0, -3, 0, 0), "left")
-	makeHandle("ResizeBottom", UDim2.new(1, -14, 0, 7), UDim2.new(0, 7, 1, -4), "bottom")
-	makeHandle("ResizeCorner", UDim2.new(0, 14, 0, 14), UDim2.new(1, -10, 1, -10), "corner")
+
+	-- Resize handles first (higher priority than body drag)
+	makeHandle("ResizeCorner", UDim2.new(0, 16, 0, 16), UDim2.new(1, -12, 1, -12), "corner")
+	makeHandle("ResizeRight", UDim2.new(0, 8, 1, -16), UDim2.new(1, -4, 0, 0), "right")
+	makeHandle("ResizeLeft", UDim2.new(0, 8, 1, -16), UDim2.new(0, -4, 0, 0), "left")
+	makeHandle("ResizeBottom", UDim2.new(1, -24, 0, 8), UDim2.new(0, 8, 1, -4), "bottom")
+	makeHandle("ResizeTop", UDim2.new(1, -16, 0, 8), UDim2.new(0, 8, 0, -4), "top")
+
+	self._trove:Connect(frame.InputBegan, function(io)
+		beginOp("drag", io)
+	end)
 
 	self._trove:Connect(UserInputService.InputChanged, function(io: InputObject)
 		if not mode or io.UserInputType ~= Enum.UserInputType.MouseMovement then
 			return
 		end
-		local d = Vector2.new(io.Position.X, io.Position.Y) - startMouse
+		local d = UserInputService:GetMouseLocation() - startMouse
 		if mode == "drag" then
-			frame.Position = UDim2.fromOffset(startAbsPos.X + d.X, startAbsPos.Y + d.Y)
+			frame.Position = UDim2.fromOffset(startPosPx.X + d.X, startPosPx.Y + d.Y)
 		elseif mode == "right" then
-			frame.Position = UDim2.fromOffset(startAbsPos.X, startAbsPos.Y)
-			frame.Size = UDim2.fromOffset(math.max(MIN_W, startAbsSize.X + d.X), startAbsSize.Y)
+			frame.Position = UDim2.fromOffset(startPosPx.X, startPosPx.Y)
+			frame.Size = UDim2.fromOffset(math.max(MIN_W, startSizePx.X + d.X), startSizePx.Y)
 		elseif mode == "left" then
-			local nw = math.max(MIN_W, startAbsSize.X - d.X)
-			frame.Position = UDim2.fromOffset(startAbsPos.X + (startAbsSize.X - nw), startAbsPos.Y)
-			frame.Size = UDim2.fromOffset(nw, startAbsSize.Y)
+			local nw = math.max(MIN_W, startSizePx.X - d.X)
+			frame.Position = UDim2.fromOffset(startPosPx.X + (startSizePx.X - nw), startPosPx.Y)
+			frame.Size = UDim2.fromOffset(nw, startSizePx.Y)
 		elseif mode == "bottom" then
-			frame.Position = UDim2.fromOffset(startAbsPos.X, startAbsPos.Y)
-			frame.Size = UDim2.fromOffset(startAbsSize.X, math.max(MIN_H, startAbsSize.Y + d.Y))
+			frame.Position = UDim2.fromOffset(startPosPx.X, startPosPx.Y)
+			frame.Size = UDim2.fromOffset(startSizePx.X, math.max(MIN_H, startSizePx.Y + d.Y))
+		elseif mode == "top" then
+			local nh = math.max(MIN_H, startSizePx.Y - d.Y)
+			frame.Position = UDim2.fromOffset(startPosPx.X, startPosPx.Y + (startSizePx.Y - nh))
+			frame.Size = UDim2.fromOffset(startSizePx.X, nh)
 		elseif mode == "corner" then
-			frame.Position = UDim2.fromOffset(startAbsPos.X, startAbsPos.Y)
-			frame.Size = UDim2.fromOffset(math.max(MIN_W, startAbsSize.X + d.X), math.max(MIN_H, startAbsSize.Y + d.Y))
+			frame.Position = UDim2.fromOffset(startPosPx.X, startPosPx.Y)
+			frame.Size = UDim2.fromOffset(math.max(MIN_W, startSizePx.X + d.X), math.max(MIN_H, startSizePx.Y + d.Y))
 		end
 	end)
 	self._trove:Connect(UserInputService.InputEnded, function(io: InputObject)
@@ -312,7 +402,6 @@ function CmdrClient:_buildUI()
 	end)
 
 	self._frame, self._modalBtn, self._output, self._input, self._suggestFrame = frame, modalBtn, out, input, suggest
-	self:_appendLine(string.format("v%s", Version.Version), Color3.fromRGB(95, 95, 95))
 
 	self._trove:Connect(input:GetPropertyChangedSignal("Text"), function()
 		if string.find(input.Text, "`", 1, true) then
@@ -353,9 +442,7 @@ function CmdrClient:Init()
 		elseif io.KeyCode == Enum.KeyCode.Tab and self._topSuggestion then
 			self._input.Text = self._topSuggestion .. " "
 			self._input.CursorPosition = #self._input.Text + 1
-			if self._suggestFrame then
-				self._suggestFrame.Visible = false
-			end
+			self:_updateSuggestions(self._input.Text)
 		elseif io.KeyCode == Enum.KeyCode.Up and #self._history > 0 then
 			self._historyIndex = math.max(1, self._historyIndex - 1)
 			self._input.Text = self._history[self._historyIndex] or ""
