@@ -241,19 +241,6 @@ function CmdrClient:_buildUI()
 	frame.Visible = false
 	frame.Parent = gui
 
-	-- Tiny subtle version watermark in top-right
-	local verLbl = Instance.new("TextLabel")
-	verLbl.Size = UDim2.new(0, 60, 0, 14)
-	verLbl.Position = UDim2.new(1, -66, 0, 4)
-	verLbl.BackgroundTransparency = 1
-	verLbl.Font = Enum.Font.Code
-	verLbl.TextSize = 10
-	verLbl.TextXAlignment = Enum.TextXAlignment.Right
-	verLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-	verLbl.TextTransparency = 0.78
-	verLbl.Text = "v" .. Version.Version
-	verLbl.Parent = frame
-
 	local out = Instance.new("ScrollingFrame")
 	out.Name = "Log"
 	out.Size = UDim2.new(1, -16, 1, -40)
@@ -402,6 +389,7 @@ function CmdrClient:_buildUI()
 	end)
 
 	self._frame, self._modalBtn, self._output, self._input, self._suggestFrame = frame, modalBtn, out, input, suggest
+	self:_appendLine("v" .. Version.Version, Color3.fromRGB(70, 70, 70))
 
 	self._trove:Connect(input:GetPropertyChangedSignal("Text"), function()
 		if string.find(input.Text, "`", 1, true) then
