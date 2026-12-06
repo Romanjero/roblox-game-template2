@@ -78,26 +78,22 @@ return {
 
 ---
 
-## 2. Иерархия проекта (Разделение Ядро / Игра)
+## 2. Иерархия проекта (1-в-1 структура `Dumpster`)
 
-### Обновляемое ядро (перезаписывается при апдейте)
-- `ReplicatedStorage.TemplateCore_Shared` (`Attribute: Version = "1.0.0"`)
-  - `Version` — текущая версия, дата сборки, список пакетов
-  - `Packages`: `Blink`, `Chrono`, `CmdrClient`, `Trove`, `Signal`, `Observers`, `Promise`, `Spring`, `ObjectPool`, `SpatialZone`, `Shake`
-  - `Utils`: `RollbackHitbox`, `Format`, `Tags`, `TagUtil`, `SoundService`, `VFXService`, `AnimationService`, `Chance`, `Cooldown`, `HighlightPool`, `PopupService`, `Types`
-  - `UI`: `UIController`, `UIEffects`, `UITouchController`, `UIStrokeScaler`, `UICurrencyHolders`, `UIMultipliers`
-- `ServerScriptService.TemplateCore_Server` (`Attribute: Version = "1.0.0"`)
-  - `Load` (`Script`) — серверный бутстраппер
-  - `Packages`: `ProfileStore`, `Cmdr` (сервер + команды + хук прав)
-  - `CoreServices`: `DataManager`, `Monetization`, `Notification`, `AdminService`
+### Обновляемое ядро (атрибут `Version` на `ReplicatedStorage.Packages` и `ServerScriptService.Load`)
+- `ServerScriptService.Load` (`Script`, `Attribute: Version = "1.3.0"`) — серверный бутстраппер
+- `ServerScriptService.Modules`: `DataManager` (внутри `ProfileStore`), `Monetization`, `Notification`, `AdminService` (внутри `Cmdr`)
+- `ReplicatedStorage.Packages` (`Attribute: Version = "1.3.0"`): `Blink`, `Chrono`, `CmdrClient`, `Trove`, `Signal`, `Observers`, `Promise`, `Spring`, `ObjectPool`, `SpatialZone`, `Shake`
+- `ReplicatedStorage.Utils`: `Version`, `RollbackHitbox`, `ClientProfile`, `Format`, `Tags`, `TagUtil`, `SoundService`, `VFXService`, `AnimationService`, `Chance`, `Cooldown`, `HighlightPool`, `Types`
+- `ReplicatedFirst.Modules.Utils.UIHandlers.UIController`
 - `StarterPlayer.StarterPlayerScripts.Load` (`LocalScript`) — клиентский бутстраппер
 
-### Игровая часть (1-в-1 структура `Dumpster`, НЕ трогается при обновлении ядра!)
+### Игровая часть (НЕ трогается при обновлении ядра!)
 - `ServerScriptService.Modules.Systems` и `ServerScriptService.Modules.Utils` — серверные игровые сервисы (`Init` / `Start`, `Priority`)
-- `ReplicatedFirst.Modules.Systems` и `ReplicatedFirst.Modules.Utils` — клиентские игровые контроллеры (`Init` / `Start`, `Priority`, как в `Dumpster`)
-- `ReplicatedStorage.Storage` — общие игровые конфиги (`ProfileSettings`, `MonetizationSettings`, `ChronoConfig`, `AdminConfig` и игровые `*Settings`)
-- `ReplicatedStorage.Assets` — `SFX`, `VFX`, `UI`, `Billboards`, `Music`
-- `ServerStorage.Storage` — `Templates`, `Items`, `Maps`, `Backups`
+- `ReplicatedFirst.Modules.Systems` и `ReplicatedFirst.Modules.Utils` — клиентские игровые контроллеры (`Init` / `Start`, `Priority`)
+- `ReplicatedStorage.Storage` — игровые конфиги (`ProfileSettings`, `MonetizationSettings`, `ChronoConfig`, `AdminConfig` и игровые `*Settings`)
+- `ReplicatedStorage.Assets` — `SFX`, `VFX`, `UI`, `Billboards`, `Music` (+ игровые папки вроде `Weapons`)
+- `ServerStorage` — `Templates`, `Items`, `Maps`, `Backups`
 - `StarterGui.MainGUI` — чистый универсальный UI-каркас (`Notifications`, `SideButtons`, `Tabs`, `HUD`)
 
 ---
