@@ -2,8 +2,7 @@
 --!optimize 2
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local CoreShared = ReplicatedStorage:WaitForChild("TemplateCore_Shared")
-local Blink = require(CoreShared.Packages.Blink)
+local Blink = require(ReplicatedStorage.Packages.Blink)
 
 local Notification = {
 	Priority = 90,

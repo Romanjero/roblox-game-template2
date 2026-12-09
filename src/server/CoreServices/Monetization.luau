@@ -12,10 +12,9 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local CoreShared = ReplicatedStorage:WaitForChild("TemplateCore_Shared")
-local Blink = require(CoreShared.Packages.Blink)
-local Observers = require(CoreShared.Packages.Observers)
-local Trove = require(CoreShared.Packages.Trove)
+local Blink = require(ReplicatedStorage.Packages.Blink)
+local Observers = require(ReplicatedStorage.Packages.Observers)
+local Trove = require(ReplicatedStorage.Packages.Trove)
 local DataManager = require(script.Parent.DataManager)
 
 local Monetization = {

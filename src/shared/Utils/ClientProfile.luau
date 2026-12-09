@@ -2,9 +2,9 @@
 --!optimize 2
 
 local HttpService = game:GetService("HttpService")
-local Core = script.Parent.Parent
-local Blink = require(Core.Packages.Blink)
-local Signal = require(Core.Packages.Signal)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Blink = require(ReplicatedStorage.Packages.Blink)
+local Signal = require(ReplicatedStorage.Packages.Signal)
 
 local ClientProfile = {
 	Data = {} :: { [string]: any },

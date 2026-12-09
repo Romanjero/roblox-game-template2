@@ -9,7 +9,7 @@
 ]]
 
 local Players = game:GetService("Players")
-local Chrono = require(script.Parent.Parent.Packages.Chrono)
+local Chrono = require(game:GetService("ReplicatedStorage").Packages.Chrono)
 
 export type HitResult = {
 	Player: Player,

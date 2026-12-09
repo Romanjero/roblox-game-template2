@@ -2,10 +2,9 @@
 --!optimize 2
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local CoreShared = ReplicatedStorage:WaitForChild("TemplateCore_Shared")
-local Chrono = require(CoreShared.Packages.Chrono)
+local Chrono = require(ReplicatedStorage.Packages.Chrono)
 
-local Cmdr = require(script.Parent.Parent.Packages.Cmdr)
+local Cmdr = require(script:WaitForChild("Cmdr"))
 local DataManager = require(script.Parent.DataManager)
 
 local AdminService = {

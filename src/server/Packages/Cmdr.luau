@@ -12,11 +12,10 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local CoreShared = ReplicatedStorage:WaitForChild("TemplateCore_Shared")
-local Blink = require(CoreShared.Packages.Blink)
-local Chrono = require(CoreShared.Packages.Chrono)
-local Trove = require(CoreShared.Packages.Trove)
-local Version = require(CoreShared.Version)
+local Blink = require(ReplicatedStorage.Packages.Blink)
+local Chrono = require(ReplicatedStorage.Packages.Chrono)
+local Trove = require(ReplicatedStorage.Packages.Trove)
+local Version = require(ReplicatedStorage.Utils.Version)
 
 export type CommandDef = {
 	Name: string,
@@ -178,7 +177,7 @@ function Cmdr:RegisterDefaultCommands()
 		Description = "Show TemplateCore version and status",
 		Usage = "version",
 		Run = function()
-			local sharedV = ReplicatedStorage.TemplateCore_Shared:GetAttribute("Version") or Version.Version
+			local sharedV = ReplicatedStorage.Packages:GetAttribute("Version") or Version.Version
 			return true, string.format("TemplateCore v%s (build %s) | Chrono: %s (%dHz)",
 				tostring(sharedV), Version.BuildDate, tostring(Chrono.Enabled), Chrono.TickRate)
 		end,

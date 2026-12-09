@@ -13,12 +13,12 @@ local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
-local Core = script.Parent.Parent
-local Blink = require(Core.Packages.Blink)
-local Observers = require(Core.Packages.Observers)
-local Trove = require(Core.Packages.Trove)
-local Tags = require(Core.Utils.Tags)
-local SoundService = require(Core.Utils.SoundService)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Blink = require(ReplicatedStorage.Packages.Blink)
+local Observers = require(ReplicatedStorage.Packages.Observers)
+local Trove = require(ReplicatedStorage.Packages.Trove)
+local Tags = require(ReplicatedStorage.Utils.Tags)
+local SoundService = require(ReplicatedStorage.Utils.SoundService)
 
 local TWEEN_OPEN = TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local TWEEN_CLOSE = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In)

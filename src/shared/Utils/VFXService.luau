@@ -4,7 +4,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local Blink = require(script.Parent.Parent.Packages.Blink)
+local Blink = require(game:GetService("ReplicatedStorage").Packages.Blink)
 
 local VFXService = {}
 
