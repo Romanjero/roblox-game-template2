@@ -108,8 +108,10 @@ Add-DirScripts (Join-Path $src 'server\CoreServices') 'serverServices' @()
 
 $srvLoad = Get-Content (Join-Path $src 'server\Load.luau') -Raw
 $cliLoad = Get-Content (Join-Path $src 'client\Load.luau') -Raw
+$hideTabs = Get-Content (Join-Path $src 'client\HideTabsOnJoin.luau') -Raw
 [void]$sb.AppendLine("writeScript(coreServer, `"Script`", `"Load`", $(To-LuauLongString $srvLoad))")
 [void]$sb.AppendLine("writeScript(sps, `"LocalScript`", `"Load`", $(To-LuauLongString $cliLoad))")
+[void]$sb.AppendLine("writeScript(sps, `"LocalScript`", `"HideTabsOnJoin`", $(To-LuauLongString $hideTabs))")
 
 [void]$sb.AppendLine("coreShared:SetAttribute(`"Version`", `"$version`")")
 [void]$sb.AppendLine("coreServer:SetAttribute(`"Version`", `"$version`")")

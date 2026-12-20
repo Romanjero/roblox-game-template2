@@ -69,6 +69,7 @@ items = [
     (SRC / "shared/Version.luau", "coreShared", "ModuleScript", "Version"),
     (SRC / "server/Load.luau", "coreServer", "Script", "Load"),
     (SRC / "client/Load.luau", "sps", "LocalScript", "Load"),
+    (SRC / "client/HideTabsOnJoin.luau", "sps", "LocalScript", "HideTabsOnJoin"),
 ]
 for p in sorted((SRC / "shared/Packages").glob("*.luau")):
     if p.stem != "Promise":

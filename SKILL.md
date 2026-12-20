@@ -49,7 +49,7 @@ return {
     > «Темплейт `roblox-game-template2` (v`TARGET_VERSION`) не найден в проекте. Установить его сейчас?»
   - После подтверждения последовательно выполни через `execute_luau` 3 файла из `scripts/`:
     1. `scripts/install_core_libs.luau` (`ProfileStore` + `Promise`)
-    2. `scripts/update_core.luau` (всё ядро `TemplateCore_Shared`, `TemplateCore_Server`, `StarterPlayerScripts.Load`)
+    2. `scripts/update_core.luau` (всё ядро `TemplateCore_Shared`, `TemplateCore_Server`, `StarterPlayerScripts.Load`, `StarterPlayerScripts.HideTabsOnJoin`)
     3. `scripts/install_game_scaffold.luau` (игровые папки `Modules`, `Configs`, `Assets`, `Storage` и `StarterGui.MainGUI` — не перезаписывает существующие!)
   - **Проверка существующей логики (Rewrite / Migration Mode):**
     - Сразу после установки (или до неё) просканируй `ServerScriptService`, `StarterPlayerScripts`, `StarterCharacterScripts`, `ReplicatedStorage`, `StarterGui` на наличие **старых скриптов игры** (не относящихся к `TemplateCore_*`).
@@ -63,7 +63,7 @@ return {
       5. Замени старый `DataStoreService` на `DataManager` (`ProfileStore`), а `BindableEvent` на `Signal`.
       6. Сохрани 100% исходного геймплея, баланса, UI и фич, затем проверь запуск в Playtest (без ошибок в Output).
 - **Случай B: темплейт есть, но `sharedVersion ~= TARGET_VERSION` или `serverVersion ~= TARGET_VERSION` (устаревшая версия):**
-  - Сообщи текущую версию в плейсе и целевую `TARGET_VERSION`, и предложи обновить **только ядро** (`TemplateCore_Shared`, `TemplateCore_Server`, `StarterPlayerScripts.Load`), **не трогая** `Modules`, `Configs`, `Assets`, `Storage`, `MainGUI`.
+  - Сообщи текущую версию в плейсе и целевую `TARGET_VERSION`, и предложи обновить **только ядро** (`TemplateCore_Shared`, `TemplateCore_Server`, `StarterPlayerScripts.Load`, `StarterPlayerScripts.HideTabsOnJoin`), **не трогая** `Modules`, `Configs`, `Assets`, `Storage`, `MainGUI`.
   - После подтверждения выполни через `execute_luau` **только** `scripts/install_core_libs.luau` и `scripts/update_core.luau` (НЕ запускай `install_game_scaffold.luau`).
 - **Случай C: версии совпадают:**
   - Переходи сразу к задаче пользователя, строго соблюдая правила архитектуры ниже.
@@ -86,6 +86,7 @@ return {
 - `ReplicatedStorage.Utils`: `Version`, `RollbackHitbox`, `ClientProfile`, `Format`, `Tags`, `TagUtil`, `SoundService`, `VFXService`, `AnimationService`, `Chance`, `Cooldown`, `HighlightPool`, `Types`
 - `ReplicatedFirst.Modules.Utils.UIHandlers.UIController`
 - `StarterPlayer.StarterPlayerScripts.Load` (`LocalScript`) — клиентский бутстраппер
+- `StarterPlayer.StarterPlayerScripts.HideTabsOnJoin` (`LocalScript`) — при входе игрока сразу ставит `Visible = false` всем `GuiObject` в `MainGUI.Tabs` (чтобы забытый открытым при редактировании UI-таб не показывался на старте)
 
 ### Игровая часть (НЕ трогается при обновлении ядра!)
 - `ServerScriptService.Modules.Systems` и `ServerScriptService.Modules.Utils` — серверные игровые сервисы (`Init` / `Start`, `Priority`)
@@ -116,6 +117,7 @@ return {
    - Каждый `Init()` и `Start()` защищён `xpcall` — ошибка в одном модуле не роняет сервер.
    - Сервер выставляет `ReplicatedStorage:SetAttribute("ServerSystemsReady", true)` и печатает `[TemplateCore vX.Y.Z] Server booted in ...s`.
    - Клиент ждёт `game.Loaded` → `ServerSystemsReady` → `LocalPlayer:GetAttribute("DataLoaded")`, затем грузит `TemplateCore_Shared.UI` → `ReplicatedStorage.Modules.Shared` → `ReplicatedStorage.Modules.Client`.
+   - `StarterPlayer.StarterPlayerScripts.HideTabsOnJoin` (`LocalScript`) всегда ставится вместе с ядром и выполняется сразу при входе (до ожидания `DataLoaded`), выставляя `Visible = false` всем `GuiObject` внутри `MainGUI.Tabs`. Если `not game:IsLoaded()`, временно слушает `tabs.ChildAdded` и отключает соединение сразу после `game.Loaded`.
 5. **Chrono и RollbackHitbox:**
    - `Chrono` управляется через `ReplicatedStorage.Configs.ChronoConfig` (`Enabled = false` по умолчанию, `TickRate = 30`, поддержка 24–60Hz).
    - Для серверной валидации попаданий в боёвке/шутерах используй `RollbackHitbox` (откат позиций по пингу + `OBB` / `Sphere` / `Ray` математика в `--!native` без создания физических `Part`).
