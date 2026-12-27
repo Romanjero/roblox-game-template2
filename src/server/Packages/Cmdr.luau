@@ -1,19 +1,12 @@
 --!strict
 --!optimize 2
 
---[[
-	Cmdr Server Engine (TemplateCore v1.0.0)
-	- Transport: Blink (zero extra RemoteEvents)
-	- Auto-admin: romapapajohns (UserId + Name), Studio test players (Player1, Player2, UserId <= 0, CreatorId)
-	- Built-in commands: help, version, admin, stat, notify, speed, tp, heal, god, chrono, kick, resetdata
-]]
-
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Blink = require(ReplicatedStorage.Packages.Blink)
-local Chrono = require(ReplicatedStorage.Packages.Chrono)
+local Quanta = require(ReplicatedStorage.Packages.Quanta)
 local Trove = require(ReplicatedStorage.Packages.Trove)
 local Version = require(ReplicatedStorage.Utils.Version)
 
@@ -29,6 +22,7 @@ local Cmdr = {
 	_commands = {} :: { [string]: CommandDef },
 	_adminUserIds = {} :: { [number]: boolean },
 	_adminUsernames = {} :: { [string]: boolean },
+	_creatorCache = {} :: { [number]: boolean },
 	_trove = Trove.new(),
 	_dataManager = nil :: any,
 }
@@ -42,6 +36,45 @@ local function resolveUserId(username: string): number?
 		return Players:GetUserIdFromNameAsync(username)
 	end)
 	return if ok and typeof(uid) == "number" then uid else nil
+end
+
+local function loadQuantaOptions(): { [string]: any }
+	local configs = ReplicatedStorage:FindFirstChild("Storage") or ReplicatedStorage:FindFirstChild("Configs")
+	local mod = configs and configs:FindFirstChild("QuantaConfig")
+	local opts: { [string]: any } = { players = true, rate = 30 }
+	if mod and mod:IsA("ModuleScript") then
+		local ok, cfg = pcall(require, mod)
+		if ok and typeof(cfg) == "table" then
+			table.clear(opts)
+			for k, v in cfg do
+				if k ~= "Enabled" then
+					opts[k] = v
+				end
+			end
+		end
+	end
+	return opts
+end
+
+function Cmdr:IsCreator(player: Player): boolean
+	if game.CreatorId <= 0 then
+		return false
+	end
+	if game.CreatorType == Enum.CreatorType.User then
+		return player.UserId == game.CreatorId
+	elseif game.CreatorType == Enum.CreatorType.Group then
+		local cached = self._creatorCache[player.UserId]
+		if cached ~= nil then
+			return cached
+		end
+		local ok, rank = pcall(function()
+			return player:GetRankInGroup(game.CreatorId)
+		end)
+		local result = ok and typeof(rank) == "number" and rank >= 255
+		self._creatorCache[player.UserId] = result
+		return result
+	end
+	return false
 end
 
 function Cmdr:AddAdminByUsername(username: string): (boolean, number?)
@@ -60,23 +93,31 @@ end
 
 function Cmdr:RemoveAdminByUsername(username: string): boolean
 	local lower = normalize(username)
-	if lower == "romapapajohns" then
+	local uid = resolveUserId(username)
+	if game.CreatorId > 0 and game.CreatorType == Enum.CreatorType.User and uid == game.CreatorId then
 		return false
 	end
+	for _, plr in Players:GetPlayers() do
+		if (normalize(plr.Name) == lower or (uid and plr.UserId == uid)) and self:IsCreator(plr) then
+			return false
+		end
+	end
 	self._adminUsernames[lower] = nil
-	local uid = resolveUserId(username)
 	if uid then
 		self._adminUserIds[uid] = nil
 	end
 	for _, plr in Players:GetPlayers() do
 		if normalize(plr.Name) == lower or (uid and plr.UserId == uid) then
-			plr:SetAttribute("IsAdmin", false)
+			plr:SetAttribute("IsAdmin", self:IsAdmin(plr))
 		end
 	end
 	return true
 end
 
 function Cmdr:IsAdmin(player: Player): boolean
+	if self:IsCreator(player) then
+		return true
+	end
 	if self._adminUserIds[player.UserId] then
 		return true
 	end
@@ -84,7 +125,7 @@ function Cmdr:IsAdmin(player: Player): boolean
 		return true
 	end
 	if RunService:IsStudio() then
-		if player.UserId <= 0 or player.UserId == game.CreatorId then
+		if player.UserId <= 0 then
 			return true
 		end
 		if string.match(player.Name, "^Player%d+$") then
@@ -174,12 +215,19 @@ function Cmdr:RegisterDefaultCommands()
 	self:RegisterCommand({
 		Name = "version",
 		Aliases = { "ver" },
-		Description = "Show TemplateCore version and status",
+		Description = "Show TemplateCore version and Quanta status",
 		Usage = "version",
 		Run = function()
 			local sharedV = ReplicatedStorage.Packages:GetAttribute("Version") or Version.Version
-			return true, string.format("TemplateCore v%s (build %s) | Chrono: %s (%dHz)",
-				tostring(sharedV), Version.BuildDate, tostring(Chrono.Enabled), Chrono.TickRate)
+			local running = ReplicatedStorage:GetAttribute("_QuantaRunning") == true
+			return true, string.format(
+				"TemplateCore v%s (build %s) | Quanta v%s: %s (%d entities)",
+				tostring(sharedV),
+				Version.BuildDate,
+				Quanta.Version,
+				if running then "ON" else "OFF",
+				#Quanta.GetEntities()
+			)
 		end,
 	})
 
@@ -195,7 +243,8 @@ function Cmdr:RegisterDefaultCommands()
 					table.insert(list, name)
 				end
 				table.sort(list)
-				return true, "Admins: " .. table.concat(list, ", ")
+				local extra = if #list > 0 then table.concat(list, ", ") else "none"
+				return true, "Admins (Game Creator always included): " .. extra
 			elseif action == "add" then
 				local target = args[2]
 				if not target then
@@ -210,7 +259,7 @@ function Cmdr:RegisterDefaultCommands()
 				end
 				local ok = self:RemoveAdminByUsername(target)
 				if not ok then
-					return false, "Cannot remove root admin romapapajohns"
+					return false, "Cannot remove the game creator"
 				end
 				return true, string.format("Removed admin '%s'", target)
 			end
@@ -358,21 +407,34 @@ function Cmdr:RegisterDefaultCommands()
 	})
 
 	self:RegisterCommand({
-		Name = "chrono",
-		Description = "Toggle or inspect Chrono replication",
-		Usage = "chrono <on|off|status>",
+		Name = "quanta",
+		Description = "Toggle or inspect Quanta replication",
+		Usage = "quanta <status|on|off>",
 		Run = function(_, args)
 			local op = normalize(args[1] or "status")
+			local running = ReplicatedStorage:GetAttribute("_QuantaRunning") == true
 			if op == "on" then
-				Chrono:SetEnabled(true)
-				return true, string.format("Chrono ENABLED (%dHz)", Chrono.TickRate)
+				if not running then
+					Quanta.Start(loadQuantaOptions())
+					ReplicatedStorage:SetAttribute("_QuantaRunning", true)
+				end
+				return true, string.format("Quanta v%s ENABLED (%d entities)", Quanta.Version, #Quanta.GetEntities())
 			elseif op == "off" then
-				Chrono:SetEnabled(false)
-				return true, "Chrono DISABLED"
+				if running then
+					Quanta.Destroy()
+					ReplicatedStorage:SetAttribute("_QuantaRunning", false)
+				end
+				return true, "Quanta DISABLED"
 			end
-			local s = Chrono:GetStatus()
-			return true, string.format("Chrono: Enabled=%s, Started=%s, TickRate=%dHz",
-				tostring(s.Enabled), tostring(s.Started), s.TickRate)
+			local stats = Quanta.GetStats()
+			return true, string.format(
+				"Quanta v%s | Running=%s | Entities=%d | Packets=%d | Bytes=%d",
+				Quanta.Version,
+				tostring(running),
+				#Quanta.GetEntities(),
+				stats.packets or 0,
+				stats.bytes or 0
+			)
 		end,
 	})
 
@@ -409,12 +471,6 @@ end
 function Cmdr:Init(dataManager: any?)
 	self._dataManager = dataManager
 
-	-- Always register root admin romapapajohns
-	task.spawn(function()
-		self:AddAdminByUsername("romapapajohns")
-	end)
-
-	-- Load extra admins from ReplicatedStorage.Configs.AdminConfig if present
 	local configs = ReplicatedStorage:FindFirstChild("Storage") or ReplicatedStorage:FindFirstChild("Configs")
 	local adminCfgMod = configs and configs:FindFirstChild("AdminConfig")
 	if adminCfgMod and adminCfgMod:IsA("ModuleScript") then
@@ -433,12 +489,20 @@ function Cmdr:Init(dataManager: any?)
 	self:RegisterDefaultCommands()
 
 	local function tagPlayer(plr: Player)
-		plr:SetAttribute("IsAdmin", self:IsAdmin(plr))
+		task.spawn(function()
+			local isAdmin = self:IsAdmin(plr)
+			if plr.Parent then
+				plr:SetAttribute("IsAdmin", isAdmin)
+			end
+		end)
 	end
 	for _, plr in Players:GetPlayers() do
 		tagPlayer(plr)
 	end
 	self._trove:Connect(Players.PlayerAdded, tagPlayer)
+	self._trove:Connect(Players.PlayerRemoving, function(plr: Player)
+		self._creatorCache[plr.UserId] = nil
+	end)
 
 	self._trove:Add(Blink.Server.OnCmdrExecute(function(player: Player, commandLine: string)
 		if not self:IsAdmin(player) then
@@ -466,6 +530,7 @@ function Cmdr:Init(dataManager: any?)
 end
 
 function Cmdr:Destroy()
+	table.clear(self._creatorCache)
 	self._trove:Clean()
 end
 

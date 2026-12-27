@@ -34,13 +34,11 @@ local function writeScript(parent: Instance, className: string, name: string, so
 	s.Parent = parent
 	return s
 end
-
 local rec = ChangeHistoryService:TryBeginRecording("TemplateCore_InstallLibs_v1.0.0")
 local coreShared = ensureFolder(ReplicatedStorage, "TemplateCore_Shared")
 local sharedPkgs = ensureFolder(coreShared, "Packages")
 local coreServer = ensureFolder(ServerScriptService, "TemplateCore_Server")
 local serverPkgs = ensureFolder(coreServer, "Packages")
-
 writeScript(serverPkgs, "ModuleScript", "ProfileStore", [=[--[[
 MAD STUDIO (by loleris)
 
@@ -4267,6 +4265,8687 @@ end
 
 return Promise
 ]==])
+local quantaPkg = writeScript(sharedPkgs, "ModuleScript", "Quanta", [[--!strict
+local RunService = game:GetService("RunService")
 
+local Types = require(script.Types)
+local Codec = require(script.Codec)
+local Fields = require(script.Fields)
+
+export type Slot = Types.Slot
+export type Stamp = Types.Stamp
+export type Config = Types.Config
+export type Stats = Types.Stats
+export type SpawnHandler = Types.SpawnHandler
+export type DespawnHandler = Types.DespawnHandler
+export type StateHandler = Types.StateHandler
+export type TickHandler = Types.TickHandler
+export type Quanta = Types.Quanta
+export type Entity = Types.Entity
+export type TypeConfig = Types.TypeConfig
+export type SpawnOptions = Types.SpawnOptions
+export type Validator = Types.Validator
+export type Disconnect = Types.Disconnect
+export type FieldSpec = Types.FieldSpec
+export type RewindOptions = Types.RewindOptions
+
+local IS_SERVER = RunService:IsServer()
+local impl: any = if IS_SERVER then require(script.Server) else require(script.Client)
+local Entities = require(script.Entities)
+local Players = require(script.Players)
+Players.bind(impl)
+
+local KNOWN = {
+	rate = true,
+	slots = true,
+	budget = true,
+	near = true,
+	mid = true,
+	far = true,
+	reuseDelay = true,
+	pool = true,
+	focus = true,
+	extrapCap = true,
+	hideAfter = true,
+	jitterK = true,
+	extraDelay = true,
+	slewUp = true,
+	slewDown = true,
+	renderPriority = true,
+	parent = true,
+	templates = true,
+	stats = true,
+	simulateLoss = true,
+	fields = true,
+	shareSlack = true,
+	shareMin = true,
+	ownerSkip = true,
+	cullEvents = true,
+	cullMargin = true,
+	players = true,
+	ownerLead = true,
+	uploadBurst = true,
+	uploadEps = true,
+	uploadTurn = true,
+	uploadGap = true,
+	ahead = true,
+	aheadErr = true,
+	aheadSpan = true,
+	aheadUp = true,
+	aheadDown = true,
+	aheadRot = true,
+	warmup = true,
+	snapGap = true,
+	validate = true,
+}
+
+local function serverOnly(name: string): any
+	return function()
+		error("Quanta." .. name .. " is server-only", 2)
+	end
+end
+
+local function clientOnly(name: string): any
+	return function()
+		error("Quanta." .. name .. " is client-only", 2)
+	end
+end
+
+local Quanta = {} :: Quanta
+local debugStop: (() -> ())? = nil
+
+Quanta.Version = "1.1.0"
+Quanta.IsServer = IS_SERVER
+Quanta.Codec = Codec
+Quanta.Fields = Fields
+
+function Quanta.Configure(config: Config)
+	local cfg = impl.cfg
+	for key, value in config :: any do
+		if not KNOWN[key] then
+			warn("Quanta: unknown config key " .. tostring(key))
+		end
+		if key == "fields" then
+			Fields.define(value)
+		else
+			cfg[key] = value
+		end
+	end
+end
+
+function Quanta.Start(config: Config?)
+	if config then
+		Quanta.Configure(config)
+	end
+	if IS_SERVER then
+		impl.start()
+		Entities.startServer()
+		Players.start()
+		if RunService:IsStudio() and not debugStop then
+			debugStop = require(script.Debug).serve(impl)
+		end
+	else
+		Entities.startClient()
+		Players.start()
+		impl.start()
+	end
+	print(`[Quanta] v{Quanta.Version} started ({if IS_SERVER then "server" else "client"})`)
+end
+
+function Quanta.Destroy()
+	if debugStop then
+		debugStop()
+		debugStop = nil
+	end
+	Players.stop()
+	if IS_SERVER then
+		Entities.stop()
+		impl.destroy()
+	else
+		impl.destroy()
+		Entities.stop()
+	end
+end
+
+function Quanta.GetStats(): Stats
+	return impl.stats
+end
+
+function Quanta.ServerTime(clock: number?): number
+	return impl.serverTime(clock)
+end
+
+function Quanta.GetField(bits: number, name: string): any
+	return Fields.get(bits, name)
+end
+
+function Quanta.PutField(bits: number, name: string, value: any): number
+	return Fields.put(bits, name, value)
+end
+
+local function slotArg(x: any): number
+	if type(x) == "table" then
+		return x.slot
+	end
+	return x
+end
+
+Quanta.Type = Entities.type
+Quanta.Pause = Entities.pause
+Quanta.Resume = Entities.resume
+Quanta.Clear = Entities.clear
+Quanta.GetFromPlayer = Entities.fromPlayer
+Quanta.GetFromModel = Entities.fromModel
+Quanta.GetFromSlot = Entities.fromSlot
+Quanta.GetEntities = Entities.all
+Quanta.OnSpawn = Entities.onSpawn
+Quanta.OnDespawn = Entities.onDespawn
+
+function Quanta.Debug(iris: any?): Disconnect
+	return require(script.Debug).mount(impl, iris)
+end
+
+if IS_SERVER then
+	Quanta.Spawn = Entities.spawn
+	Quanta.Despawn = Entities.despawn
+	Quanta.SetOwner = Entities.setOwner
+	Quanta.Teleport = Entities.teleport
+	Quanta.GetAtTime = Entities.getAtTime
+	Quanta.GetAtClock = Entities.getAtClock
+	Quanta.HasHistory = Entities.hasHistory
+	Quanta.HistorySize = Entities.historySize
+	Quanta.Register = impl.register
+	Quanta.Unregister = impl.unregister
+	Quanta.Set = impl.set
+	Quanta.SetState = impl.setState
+	Quanta.SlotOf = impl.slotOf
+	Quanta.KeyOf = impl.keyOf
+	Quanta.OnTick = Entities.onTick
+	Quanta.GetAt = impl.GetAt
+	Quanta.GetAtSlot = impl.GetAtSlot
+	Quanta.GetAtTimeSlot = impl.GetAtTimeSlot
+	Quanta.TimeOfStamp = impl.timeOfStamp
+	Quanta.ClockToTime = impl.clockToTime
+	Quanta.Rewind = impl.rewind
+	Quanta.SetField = impl.setField
+	Quanta.ReadField = impl.getField
+	function Quanta.SetPriority(x: any, weight: number)
+		impl.setPriority(slotArg(x), weight)
+	end
+	function Quanta.SetRule(x: any, rule: any)
+		impl.setRule(slotArg(x), rule)
+	end
+	function Quanta.Allows(x: any, player: Player): boolean
+		return impl.allows(slotArg(x), player)
+	end
+	Quanta.OnState = clientOnly("OnState")
+	Quanta.GetModel = clientOnly("GetModel")
+	Quanta.GetTag = clientOnly("GetTag")
+	Quanta.SlotOfModel = clientOnly("SlotOfModel")
+	Quanta.GetStamp = clientOnly("GetStamp")
+	Quanta.GetPose = clientOnly("GetPose")
+	Quanta.GetRenderTime = clientOnly("GetRenderTime")
+	Quanta.Slots = clientOnly("Slots")
+	Quanta.GetViewTime = clientOnly("GetViewTime")
+	Quanta.GetTiming = clientOnly("GetTiming")
+	Quanta.IsCulled = clientOnly("IsCulled")
+else
+	Quanta.Spawn = serverOnly("Spawn")
+	Quanta.Despawn = serverOnly("Despawn")
+	Quanta.SetOwner = serverOnly("SetOwner")
+	Quanta.Teleport = serverOnly("Teleport")
+	Quanta.GetAtTime = serverOnly("GetAtTime")
+	Quanta.GetAtClock = serverOnly("GetAtClock")
+	Quanta.HasHistory = serverOnly("HasHistory")
+	Quanta.HistorySize = serverOnly("HistorySize")
+	Quanta.Register = serverOnly("Register")
+	Quanta.Unregister = serverOnly("Unregister")
+	Quanta.Set = Players.set
+	Quanta.SetState = Players.setState
+	Quanta.SlotOf = serverOnly("SlotOf")
+	Quanta.KeyOf = serverOnly("KeyOf")
+	Quanta.OnTick = serverOnly("OnTick")
+	Quanta.GetAt = serverOnly("GetAt")
+	Quanta.GetAtSlot = serverOnly("GetAtSlot")
+	Quanta.GetAtTimeSlot = serverOnly("GetAtTimeSlot")
+	Quanta.TimeOfStamp = serverOnly("TimeOfStamp")
+	Quanta.ClockToTime = serverOnly("ClockToTime")
+	Quanta.Rewind = serverOnly("Rewind")
+	Quanta.SetPriority = serverOnly("SetPriority")
+	Quanta.SetRule = serverOnly("SetRule")
+	Quanta.Allows = serverOnly("Allows")
+	function Quanta.SetField(e: any, name: string, value: any)
+		Players.setState(e, Fields.put(Players.getState(e), name, value))
+	end
+	function Quanta.ReadField(x: any, name: string): any
+		local e = if type(x) == "table" then x else Entities.fromSlot(x)
+		if e and Players.isMine(e) then
+			return Fields.get(Players.getState(e), name)
+		end
+		if impl.misc then
+			return Fields.get(impl.misc(slotArg(x)), name)
+		end
+		return nil
+	end
+	Quanta.OnState = impl.onState
+	function Quanta.GetModel(x: any): Instance?
+		if type(x) == "table" then
+			return x.model
+		end
+		local e = Entities.fromSlot(x)
+		if e then
+			return e.model
+		end
+		return impl.model(x)
+	end
+	function Quanta.GetTag(x: any): any
+		if type(x) == "table" then
+			return x.tag
+		end
+		local e = Entities.fromSlot(x)
+		if e then
+			return e.tag
+		end
+		return impl.tag(x)
+	end
+	function Quanta.SlotOfModel(model: Instance): number?
+		local e = Entities.fromModel(model)
+		if e then
+			return e.slot
+		end
+		return impl.slotOfModel(model)
+	end
+	function Quanta.GetStamp(x: any): number?
+		return impl.stamp(slotArg(x))
+	end
+	function Quanta.GetPose(x: any): (number, number, number, number, number, number, number)
+		return impl.pose(slotArg(x))
+	end
+	Quanta.GetRenderTime = impl.renderTime
+	Quanta.Slots = impl.slots
+	function Quanta.GetViewTime(clock: number?, x: any?): number?
+		if impl.viewTime then
+			return impl.viewTime(clock, if x ~= nil then slotArg(x) else nil)
+		end
+		return nil
+	end
+	function Quanta.GetTiming(): (number, number, number, number, number, number)
+		if impl.timing then
+			return impl.timing()
+		end
+		return 0, 0, 0, 0, 0, 0
+	end
+	function Quanta.IsCulled(x: any): boolean
+		if impl.culled then
+			return impl.culled(slotArg(x)) == true
+		end
+		return false
+	end
+end
+
+return table.freeze(Quanta)
+]])
+writeScript(quantaPkg, "ModuleScript", "Client", [=[--!native
+--!optimize 2
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Codec = require(script.Parent.Codec)
+local Remotes = require(script.Parent.Remotes)
+
+local readHead = Codec.readHead
+local readFull = Codec.readFull
+local readDelta = Codec.readDelta
+local pose = Codec.pose
+local extrap = Codec.extrap
+local extrapR = Codec.extrapR
+
+local RING = 64
+local STRIDE = Codec.STRIDE
+local TU = Codec.TUNITS
+
+local Client = {
+	cfg = {
+		simulateLoss = 0,
+		stats = false,
+		extrapCap = 0.2,
+		hideAfter = 1,
+		jitterK = 2.5,
+		extraDelay = 0,
+		slewUp = 0.1,
+		slewDown = 0.05,
+		warmup = 2,
+		snapGap = 0.25,
+		ahead = 1,
+		aheadErr = 0.25,
+		aheadSpan = 0.75,
+		aheadUp = 0.1,
+		aheadDown = 0.2,
+		aheadRot = true,
+		renderPriority = Enum.RenderPriority.Camera.Value - 1,
+		parent = nil,
+		templates = nil,
+	},
+	stats = {
+		cpu = 0,
+		bytes = 0,
+		packets = 0,
+		dropped = 0,
+		junk = 0,
+		frames = 0,
+		extrap = 0,
+	},
+}
+
+local cfg = Client.cfg
+local stats = Client.stats
+
+local started = false
+local statsOn = false
+local conns = {}
+local SLOTOF = {}
+local remotes
+local rate, cap
+local RS, TG, STI, LT
+local PAD = buffer.create(4104)
+local JUNK = buffer.create(64)
+local ACK = buffer.create(6)
+local latestT = -1
+local recvSeq = -1
+local recvMask = 0
+local haveLate = false
+local firstAt = 0
+local lm, ldev, D, target = 0, 0, 0, 0
+local offset = 0
+local haveClock = false
+local PRTT = table.create(16, math.huge)
+local POFF = table.create(16, 0)
+local pingN = 0
+
+local MODEL, PART, KINDS, TAGS, HID, MISCL, PAR = {}, {}, {}, {}, {}, {}, {}
+local RX, RY, RZ, RQX, RQY, RQZ, RQW, STAMP = {}, {}, {}, {}, {}, {}, {}, {}
+local ACT = {}
+local BP, BC = {}, {}
+local nBulk = 0
+local AH, AS, CUL = {}, {}, {}
+local ATT, ANC, PAU, EXD, FLR = {}, {}, {}, {}, {}
+local VIEW = 128
+local VC, VR = table.create(VIEW, -math.huge), table.create(VIEW, 0)
+local vN = 0
+
+local spawnFn, despawnFn, stateFn
+
+local function rebuildActive()
+	table.clear(ACT)
+	for s = 0, cap - 1 do
+		if MODEL[s + 1] and not PAU[s + 1] then
+			table.insert(ACT, s)
+		end
+	end
+end
+
+local function defaultSpawn(slot, kind, tag)
+	local folder = cfg.templates or ReplicatedStorage:FindFirstChild("QuantaTemplates")
+	local tpl = folder and folder:FindFirstChild(kind)
+	if not tpl then
+		return nil
+	end
+	local m = tpl:Clone()
+	m.Name = kind .. "_" .. slot
+	m.Parent = cfg.parent or workspace
+	return m
+end
+
+local function clearSlot(s)
+	local base = s * RING
+	for r = 1, RING do
+		TG[base + r] = -1
+	end
+	LT[s + 1] = -1
+	AH[s + 1] = 0
+	AS[s + 1] = 0
+	CUL[s + 1] = false
+	FLR[s + 1] = false
+end
+
+local function releaseModel(slot)
+	local j = slot + 1
+	local m = MODEL[j]
+	local att = ATT[j]
+	if att and PART[j] then
+		PART[j].Anchored = ANC[j]
+	end
+	MODEL[j] = false
+	PART[j] = false
+	ATT[j] = false
+	if m then
+		SLOTOF[m] = nil
+		if despawnFn then
+			despawnFn(slot, m)
+		elseif not att then
+			m:Destroy()
+		end
+	end
+end
+
+local function spawnSlot(slot, kind, tag)
+	local j = slot + 1
+	if MODEL[j] then
+		releaseModel(slot)
+	end
+	ATT[j] = false
+	PAU[j] = false
+	EXD[j] = 0
+	HID[j] = true
+	KINDS[j] = kind
+	TAGS[j] = tag
+	local m = spawnFn and spawnFn(slot, kind, tag)
+	if not ATT[j] then
+		m = m or defaultSpawn(slot, kind, tag)
+		MODEL[j] = m or false
+		if m then
+			SLOTOF[m] = slot
+		end
+		local p = m and (if m:IsA("BasePart") then m else m.PrimaryPart)
+		PART[j] = p or false
+		if p then
+			p.Anchored = true
+		end
+		PAR[j] = m and m.Parent or cfg.parent or workspace
+		if m then
+			m.Parent = nil
+		end
+	end
+	MISCL[j] = -1
+	STAMP[j] = -1
+	AH[j] = 0
+	AS[j] = 0
+	CUL[j] = false
+	FLR[j] = false
+	rebuildActive()
+end
+
+local function despawnSlot(slot)
+	releaseModel(slot)
+	clearSlot(slot)
+	rebuildActive()
+end
+
+local function sendAck()
+	buffer.writeu16(ACK, 0, recvSeq % 65536)
+	buffer.writeu32(ACK, 2, recvMask)
+	remotes.Ack:FireServer(ACK)
+end
+
+local function onSnap(pkt)
+	local c0 = os.clock()
+	if not rate or typeof(pkt) ~= "buffer" then
+		return
+	end
+	local dr = cfg.simulateLoss
+	if dr > 0 and math.random() < dr then
+		if statsOn then
+			stats.dropped += 1
+		end
+		return
+	end
+	local len = buffer.len(pkt)
+	if len < 8 or len > 4096 then
+		return
+	end
+	buffer.copy(PAD, 0, pkt, 0, len)
+	buffer.writeu32(PAD, len, 0)
+	buffer.writeu32(PAD, len + 4, 0)
+	if statsOn then
+		stats.bytes += len
+		stats.packets += 1
+	end
+	local s16 = buffer.readu16(PAD, 0)
+	local t16 = buffer.readu16(PAD, 2)
+	local toff = buffer.readu16(PAD, 4)
+	local cd = buffer.readu16(PAD, 6)
+	local T
+	if latestT >= 0 then
+		T = latestT + (t16 - latestT % 65536 + 32768) % 65536 - 32768
+	else
+		T = t16
+		if haveClock then
+			local c = os.clock()
+			local best = math.huge
+			for k = 1, 16 do
+				if PRTT[k] < best then
+					local est = (c + POFF[k]) * rate // 1
+					local d = (t16 - est % 65536 + 32768) % 65536 - 32768
+					if d > -8 * rate and d < rate then
+						T, best, offset = est + d, PRTT[k], POFF[k]
+					end
+				end
+			end
+		end
+	end
+	if T < latestT - 16 then
+		return
+	end
+	local st = (T * TU) // rate + toff
+	local d0 = cd // 2048
+	local count = cd % 2048
+	local pos = 64
+	local prev = -1
+	local ok = true
+	local ti = T % RING
+	for _ = 1, count do
+		local gap, d
+		pos, gap, d = readHead(PAD, pos, d0)
+		local s = prev + gap + 1
+		prev = s
+		if s >= cap then
+			ok = false
+			break
+		end
+		local e = s * RING + ti
+		if d == 0 then
+			pos = readFull(PAD, pos, RS, e * STRIDE)
+			TG[e + 1] = T
+			STI[e + 1] = st
+		else
+			local bt = T - d
+			local be = s * RING + bt % RING
+			if TG[be + 1] == bt then
+				pos = readDelta(PAD, pos, RS, be * STRIDE, st - STI[be + 1], RS, e * STRIDE)
+				TG[e + 1] = T
+				STI[e + 1] = st
+			else
+				pos = readDelta(PAD, pos, JUNK, 0, 0, JUNK, 32)
+				ok = false
+			end
+		end
+		local j = s + 1
+		local lt = LT[j]
+		if T > lt and TG[e + 1] == T then
+			if lt >= 0 and T - lt <= 8 then
+				local pe = s * RING + lt % RING
+				if TG[pe + 1] == lt then
+					local po, no = pe * STRIDE, e * STRIDE
+					local k = (st - STI[pe + 1]) / (16 * TU)
+					local dx = buffer.readi32(RS, no) / 128 - buffer.readi32(RS, po) / 128 - buffer.readi32(RS, po + 12) * k
+					local dy = buffer.readi32(RS, no + 4) / 128 - buffer.readi32(RS, po + 4) / 128 - buffer.readi32(RS, po + 16) * k
+					local dz = buffer.readi32(RS, no + 8) / 128 - buffer.readi32(RS, po + 8) / 128 - buffer.readi32(RS, po + 20) * k
+					AS[j] += (math.sqrt(dx * dx + dy * dy + dz * dz) / (T - lt) - AS[j]) * 0.25
+				end
+			end
+			LT[j] = T
+		end
+	end
+	if T > latestT then
+		latestT = T
+	end
+	local lr = c0 - st / TU
+	if not haveLate then
+		haveLate = true
+		firstAt = c0
+		lm = lr
+		ldev = 0.004
+		target = 1 / rate + lm + cfg.jitterK * ldev + cfg.extraDelay
+		D = target
+	elseif c0 - firstAt < cfg.warmup and lr < lm - 2 / rate - 4 * ldev then
+		lm = lr
+		ldev = 0.004
+		target = 1 / rate + lm + cfg.jitterK * ldev + cfg.extraDelay
+	else
+		local err = lr - lm
+		local lim = 2 * ldev + 0.001
+		if err > lim then
+			err = lim
+		elseif err < -lim then
+			err = -lim
+		end
+		lm += err / 16
+		ldev += (math.abs(err) - ldev) / 8
+		target = 1 / rate + lm + cfg.jitterK * ldev + cfg.extraDelay
+	end
+	if ok then
+		local full
+		if recvSeq < 0 then
+			full = s16
+		else
+			full = recvSeq + (s16 - recvSeq % 65536 + 32768) % 65536 - 32768
+		end
+		if full > recvSeq then
+			local sh = full - recvSeq
+			if recvSeq < 0 then
+				recvMask = 0
+			else
+				recvMask = bit32.bor(bit32.lshift(recvMask, sh), bit32.lshift(1, sh - 1))
+				if sh > 32 then
+					recvMask = 0
+				end
+			end
+			recvSeq = full
+		elseif full < recvSeq then
+			local i = recvSeq - full
+			if i <= 32 then
+				recvMask = bit32.bor(recvMask, bit32.lshift(1, i - 1))
+			end
+		end
+		sendAck()
+	elseif statsOn then
+		stats.junk += 1
+	end
+	if statsOn then
+		stats.cpu += os.clock() - c0
+	end
+end
+
+local function render(dt)
+	local c0 = os.clock()
+	if not haveLate then
+		return
+	end
+	local diff = target - D
+	if c0 - firstAt < cfg.warmup or diff < -cfg.snapGap then
+		D = target
+	elseif diff > 0 then
+		D += math.min(diff, cfg.slewUp * dt)
+	else
+		D -= math.min(-diff, cfg.slewDown * dt)
+	end
+	local rt = c0 - D
+	vN += 1
+	local vi = vN % VIEW + 1
+	VC[vi] = c0
+	VR[vi] = rt
+	local rt0 = rt * TU
+	local cap16 = math.min(65535, math.round(cfg.extrapCap * TU))
+	local hideU = cfg.hideAfter * TU
+	local amax = math.max(0, cfg.ahead) / rate
+	local e0, span = cfg.aheadErr, math.max(1e-3, cfg.aheadSpan)
+	local up, down = cfg.aheadUp * dt, cfg.aheadDown * dt
+	local rotX = cfg.aheadRot and extrapR ~= nil
+	local nb = 0
+	for i = 1, #ACT do
+		local s = ACT[i]
+		local j = s + 1
+		local lt = LT[j]
+		local part = PART[j]
+		if lt < 0 or not part then
+			continue
+		end
+		local cu = CUL[j]
+		if cu == true then
+			if not HID[j] then
+				HID[j] = true
+				if not ATT[j] then
+					MODEL[j].Parent = nil
+				end
+			end
+			continue
+		end
+		local ah = AH[j]
+		local tgt = amax * math.clamp(1 - (AS[j] - e0) / span, 0, 1)
+		if ah < tgt then
+			ah = math.min(tgt, ah + up)
+		elseif ah > tgt then
+			ah = math.max(tgt, ah - down)
+		end
+		AH[j] = ah
+		local rtU = rt0 + (ah - EXD[j]) * TU
+		local base = s * RING
+		local newer = -1
+		local a = -1
+		local t = lt
+		local stop = lt - RING + 1
+		while t >= stop do
+			local e = base + t % RING + 1
+			if TG[e] == t then
+				if STI[e] <= rtU then
+					a = t
+					break
+				end
+				newer = t
+			end
+			t -= 1
+		end
+		local fl = FLR[j]
+		if fl then
+			if a <= fl then
+				continue
+			end
+			FLR[j] = false
+		end
+		if cu then
+			if a <= cu then
+				if not HID[j] then
+					HID[j] = true
+					if not ATT[j] then
+						MODEL[j].Parent = nil
+					end
+				end
+				continue
+			end
+			CUL[j] = false
+		end
+		local x, y, z, qx, qy, qz, qw
+		local stamp
+		if a < 0 then
+			if newer < 0 then
+				continue
+			end
+			x, y, z, qx, qy, qz, qw = extrap(RS, (base + newer % RING) * STRIDE, 0)
+			stamp = newer * 1048576
+		else
+			local ea = base + a % RING
+			local sa = STI[ea + 1]
+			if rtU - STI[base + lt % RING + 1] > hideU then
+				if not HID[j] then
+					HID[j] = true
+					if not ATT[j] then
+						MODEL[j].Parent = nil
+					end
+				end
+				continue
+			end
+			if newer < 0 or newer - a > 15 then
+				local a16 = math.min(cap16, math.round(rtU - sa))
+				local pe = base + (a - 1) % RING
+				if rotX and TG[pe + 1] == a - 1 then
+					a16 = math.min(a16, 32767)
+					x, y, z, qx, qy, qz, qw = extrapR(RS, ea * STRIDE, pe * STRIDE, a16 / TU, (sa - STI[pe + 1]) / TU)
+					stamp = a * 1048576 + 32768 + a16
+				else
+					x, y, z, qx, qy, qz, qw = extrap(RS, ea * STRIDE, a16 / TU)
+					stamp = a * 1048576 + a16
+				end
+				if statsOn then
+					stats.extrap += 1
+				end
+			else
+				local eb = base + newer % RING
+				local sb = STI[eb + 1]
+				local a16 = math.clamp((rtU - sa) / (sb - sa) * 65536 // 1, 0, 65535)
+				x, y, z, qx, qy, qz, qw = pose(RS, ea * STRIDE, eb * STRIDE, a16 / 65536, (sb - sa) / TU)
+				stamp = a * 1048576 + (newer - a) * 65536 + a16
+			end
+		end
+		if HID[j] then
+			HID[j] = false
+			if not ATT[j] then
+				MODEL[j].Parent = PAR[j]
+			end
+		end
+		RX[j], RY[j], RZ[j], RQX[j], RQY[j], RQZ[j], RQW[j] = x, y, z, qx, qy, qz, qw
+		STAMP[j] = stamp
+		nb += 1
+		BP[nb] = part
+		BC[nb] = CFrame.new(x, y, z, qx, qy, qz, qw)
+		local m = buffer.readu32(RS, (base + ((a >= 0 and a) or newer) % RING) * STRIDE + 28)
+		if m ~= MISCL[j] then
+			MISCL[j] = m
+			if stateFn then
+				stateFn(s, m, MODEL[j])
+			end
+		end
+	end
+	for i = nb + 1, nBulk do
+		BP[i] = nil
+		BC[i] = nil
+	end
+	nBulk = nb
+	if nb > 0 then
+		workspace:BulkMoveTo(BP, BC, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+	if statsOn then
+		stats.frames += 1
+		stats.cpu += os.clock() - c0
+	end
+end
+
+local function onPing(b)
+	if typeof(b) ~= "buffer" or buffer.len(b) < 16 then
+		return
+	end
+	local t3 = os.clock()
+	local t1 = buffer.readf64(b, 0)
+	local sT = buffer.readf64(b, 8)
+	local rtt = t3 - t1
+	local o = sT + rtt / 2 - t3
+	if haveLate and (o < -lm - 0.5 or o > -lm + 3) then
+		return
+	end
+	pingN += 1
+	local i = (pingN - 1) % 16 + 1
+	PRTT[i] = rtt
+	POFF[i] = o
+	local best, bo = math.huge, o
+	for k = 1, 16 do
+		local po = POFF[k]
+		if PRTT[k] < best and (not haveLate or (po > -lm - 0.5 and po < -lm + 3)) then
+			best, bo = PRTT[k], po
+		end
+	end
+	offset = bo
+	haveClock = true
+end
+
+local function sendPing()
+	local b = buffer.create(8)
+	buffer.writef64(b, 0, os.clock())
+	remotes.Ping:FireServer(b)
+end
+
+local function onInit(r, c, list, mb)
+	if mb and mb ~= Codec.MISC_BITS and Codec.setMiscBits then
+		warn("Quanta: fields differ between server and client")
+		Codec.setMiscBits(mb)
+	end
+	rate = r
+	cap = c
+	RS = buffer.create(cap * RING * STRIDE)
+	TG = table.create(cap * RING, -1)
+	STI = table.create(cap * RING, 0)
+	LT = table.create(cap, -1)
+	for k = 1, cap do
+		MODEL[k] = false
+		PART[k] = false
+		HID[k] = false
+		MISCL[k] = -1
+		STAMP[k] = -1
+		RX[k], RY[k], RZ[k] = 0, 0, 0
+		RQX[k], RQY[k], RQZ[k], RQW[k] = 0, 0, 0, 1
+		AH[k] = 0
+		AS[k] = 0
+		CUL[k] = false
+		ATT[k] = false
+		ANC[k] = false
+		PAU[k] = false
+		EXD[k] = 0
+		FLR[k] = false
+	end
+	for _, item in list do
+		spawnSlot(item[1], item[2], item[3])
+	end
+end
+
+function Client.start()
+	if started then
+		return
+	end
+	started = true
+	statsOn = cfg.stats == true
+	RunService:BindToRenderStep("Quanta", cfg.renderPriority, render)
+	task.spawn(function()
+		local r = Remotes.get()
+		if not started then
+			return
+		end
+		remotes = r
+		table.insert(conns, r.Init.OnClientEvent:Connect(onInit))
+		table.insert(conns, r.Spawn.OnClientEvent:Connect(function(slot, kind, tag)
+			if rate then
+				spawnSlot(slot, kind, tag)
+			end
+		end))
+		table.insert(conns, r.Despawn.OnClientEvent:Connect(function(slot)
+			if rate then
+				despawnSlot(slot)
+			end
+		end))
+		table.insert(conns, r.Snap.OnClientEvent:Connect(onSnap))
+		if r.Cull then
+			table.insert(conns, r.Cull.OnClientEvent:Connect(function(slot, culled)
+				local j = typeof(slot) == "number" and rate and slot + 1
+				if j and CUL[j] ~= nil and MODEL[j] then
+					if culled then
+						CUL[j] = true
+					elseif CUL[j] == true then
+						CUL[j] = LT[j]
+					end
+				end
+			end))
+		end
+		table.insert(conns, r.Ping.OnClientEvent:Connect(onPing))
+		r.Ready:FireServer()
+		for _ = 1, 8 do
+			if not started then
+				return
+			end
+			sendPing()
+			task.wait(0.1)
+		end
+		while started do
+			sendPing()
+			task.wait(2)
+		end
+	end)
+end
+
+function Client.destroy()
+	if not started then
+		return
+	end
+	started = false
+	RunService:UnbindFromRenderStep("Quanta")
+	for _, cn in conns do
+		cn:Disconnect()
+	end
+	table.clear(conns)
+	if cap then
+		for s = 0, cap - 1 do
+			if MODEL[s + 1] then
+				despawnSlot(s)
+			end
+		end
+	end
+	table.clear(ACT)
+	rate = nil
+	cap = nil
+	remotes = nil
+	latestT, recvSeq, recvMask = -1, -1, 0
+	haveLate, haveClock = false, false
+	pingN = 0
+	for k = 1, 16 do
+		PRTT[k] = math.huge
+	end
+	lm, ldev, D, target = 0, 0, 0, 0
+	vN = 0
+end
+
+function Client.onSpawn(fn)
+	spawnFn = fn
+end
+
+function Client.onDespawn(fn)
+	despawnFn = fn
+end
+
+function Client.onState(fn)
+	stateFn = fn
+end
+
+function Client.model(slot)
+	return MODEL[slot + 1] or nil
+end
+
+function Client.stamp(slot)
+	local s = STAMP[slot + 1]
+	if s == nil or s < 0 then
+		return nil
+	end
+	return s
+end
+
+function Client.pose(slot)
+	local j = slot + 1
+	return RX[j], RY[j], RZ[j], RQX[j], RQY[j], RQZ[j], RQW[j]
+end
+
+function Client.slots()
+	return ACT
+end
+
+function Client.setStats(on)
+	statsOn = on == true
+	cfg.stats = statsOn
+end
+
+function Client.lastTick(slot)
+	if not LT or type(slot) ~= "number" then
+		return nil
+	end
+	local t = LT[slot + 1]
+	if t == nil or t < 0 then
+		return nil
+	end
+	return t
+end
+
+function Client.serverTime(at)
+	return (at or os.clock()) + offset
+end
+
+function Client.renderTime()
+	return os.clock() - D
+end
+
+function Client.viewTime(at, slot)
+	if vN == 0 then
+		return nil
+	end
+	local i = vN % VIEW + 1
+	if at then
+		local n = 0
+		while VC[i] > at do
+			n += 1
+			if n >= math.min(vN, VIEW) then
+				return nil
+			end
+			i = (i - 2) % VIEW + 1
+		end
+	end
+	local t = VR[i]
+	if slot then
+		local a = AH[slot + 1]
+		if a == nil then
+			return nil
+		end
+		t += a - EXD[slot + 1]
+	end
+	return t
+end
+
+function Client.attach(slot, model, part)
+	local j = slot + 1
+	if not cap or j < 1 or j > cap or not part then
+		return
+	end
+	if MODEL[j] and not (ATT[j] and PART[j] == part) then
+		releaseModel(slot)
+	end
+	if not ATT[j] then
+		ANC[j] = part.Anchored
+	end
+	ATT[j] = true
+	MODEL[j] = model
+	PART[j] = part
+	SLOTOF[model] = slot
+	PAR[j] = model.Parent
+	HID[j] = false
+	if not PAU[j] then
+		part.Anchored = true
+	end
+	rebuildActive()
+end
+
+function Client.detach(slot)
+	local j = slot + 1
+	if not ATT[j] then
+		return
+	end
+	if PART[j] then
+		PART[j].Anchored = ANC[j]
+	end
+	if MODEL[j] then
+		SLOTOF[MODEL[j]] = nil
+	end
+	MODEL[j] = false
+	PART[j] = false
+	ATT[j] = false
+	rebuildActive()
+end
+
+function Client.setPaused(slot, paused)
+	local j = slot + 1
+	if PAU[j] == nil then
+		return
+	end
+	PAU[j] = paused == true
+	if ATT[j] and PART[j] then
+		PART[j].Anchored = if PAU[j] then ANC[j] else true
+	end
+	rebuildActive()
+end
+
+function Client.clear(slot)
+	local j = slot + 1
+	if not LT or LT[j] == nil then
+		return
+	end
+	FLR[j] = LT[j]
+	STAMP[j] = -1
+end
+
+function Client.setDelay(slot, extra)
+	if EXD[slot + 1] ~= nil then
+		EXD[slot + 1] = math.max(0, extra or 0)
+	end
+end
+
+function Client.misc(slot)
+	local m = MISCL[slot + 1]
+	if m == nil or m < 0 then
+		return nil
+	end
+	return m
+end
+
+function Client.culled(slot)
+	return CUL[slot + 1] ~= false and CUL[slot + 1] ~= nil
+end
+
+function Client.timing()
+	return D + offset, target + offset, lm + offset, ldev, offset, rate
+end
+
+function Client.tag(slot)
+	return TAGS[slot + 1]
+end
+
+function Client.slotOfModel(model)
+	return SLOTOF[model]
+end
+
+return Client
+]=])
+writeScript(quantaPkg, "ModuleScript", "Codec", [[--!native
+--!optimize 2
+
+local GC = CFrame.identity.GetComponents
+local Codec = {}
+local MW = 8
+
+Codec.NAME = "Character"
+Codec.STRIDE = 32
+Codec.TUNITS = 100000
+Codec.RATE = 30
+Codec.MISC_BITS = 8
+Codec.POS_SCALE = 128
+Codec.VEL_SCALE = 16
+Codec.FIELDS = { anim = { shift = 0, bits = 6 }, flags = { shift = 6, bits = 2 } }
+
+function Codec.setMiscBits(w)
+	MW = w
+	Codec.MISC_BITS = w
+end
+
+function Codec.pack(S, o, x, y, z, vx, vy, vz, qx, qy, qz, qw, misc)
+	buffer.writei32(S, o + 0, math.clamp(math.round(x * 128), -1048576, 1048575))
+	buffer.writei32(S, o + 4, math.clamp(math.round(y * 128), -1048576, 1048575))
+	buffer.writei32(S, o + 8, math.clamp(math.round(z * 128), -1048576, 1048575))
+	buffer.writei32(S, o + 12, math.clamp(math.round(vx * 16), -8192, 8191))
+	buffer.writei32(S, o + 16, math.clamp(math.round(vy * 16), -8192, 8191))
+	buffer.writei32(S, o + 20, math.clamp(math.round(vz * 16), -8192, 8191))
+	local ax, ay, az, aw = math.abs(qx), math.abs(qy), math.abs(qz), math.abs(qw)
+	local i, m, a, c, d
+	if ax >= ay and ax >= az and ax >= aw then
+		i, m, a, c, d = 0, qx, qy, qz, qw
+	elseif ay >= az and ay >= aw then
+		i, m, a, c, d = 1, qy, qx, qz, qw
+	elseif az >= aw then
+		i, m, a, c, d = 2, qz, qx, qy, qw
+	else
+		i, m, a, c, d = 3, qw, qx, qy, qz
+	end
+	if m < 0 then
+		a, c, d = -a, -c, -d
+	end
+	local ua = math.clamp(math.round((a + 0.7071067811865475) * 723.3702371538382), 0, 1023)
+	local uc = math.clamp(math.round((c + 0.7071067811865475) * 723.3702371538382), 0, 1023)
+	local ud = math.clamp(math.round((d + 0.7071067811865475) * 723.3702371538382), 0, 1023)
+	buffer.writeu32(S, o + 24, i * 1073741824 + ua + uc * 1024 + ud * 1048576)
+	buffer.writeu32(S, o + 28, misc)
+end
+
+function Codec.packCF(S, o, cf, vx, vy, vz, misc)
+	local x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 = GC(cf)
+	buffer.writei32(S, o + 0, math.clamp(math.round(x * 128), -1048576, 1048575))
+	buffer.writei32(S, o + 4, math.clamp(math.round(y * 128), -1048576, 1048575))
+	buffer.writei32(S, o + 8, math.clamp(math.round(z * 128), -1048576, 1048575))
+	buffer.writei32(S, o + 12, math.clamp(math.round(vx * 16), -8192, 8191))
+	buffer.writei32(S, o + 16, math.clamp(math.round(vy * 16), -8192, 8191))
+	buffer.writei32(S, o + 20, math.clamp(math.round(vz * 16), -8192, 8191))
+	local tr = r00 + r11 + r22
+	local qi, qa, qc, qd
+	if tr >= r00 and tr >= r11 and tr >= r22 then
+		local inv = 0.5 / math.sqrt(1 + tr)
+		qi, qa, qc, qd = 3, (r21 - r12) * inv, (r02 - r20) * inv, (r10 - r01) * inv
+	elseif r00 >= r11 and r00 >= r22 then
+		local inv = 0.5 / math.sqrt(1 + r00 - r11 - r22)
+		qi, qa, qc, qd = 0, (r01 + r10) * inv, (r02 + r20) * inv, (r21 - r12) * inv
+	elseif r11 >= r22 then
+		local inv = 0.5 / math.sqrt(1 + r11 - r00 - r22)
+		qi, qa, qc, qd = 1, (r01 + r10) * inv, (r12 + r21) * inv, (r02 - r20) * inv
+	else
+		local inv = 0.5 / math.sqrt(1 + r22 - r00 - r11)
+		qi, qa, qc, qd = 2, (r02 + r20) * inv, (r12 + r21) * inv, (r10 - r01) * inv
+	end
+	local ua = math.clamp(math.round((qa + 0.7071067811865475) * 723.3702371538382), 0, 1023)
+	local uc = math.clamp(math.round((qc + 0.7071067811865475) * 723.3702371538382), 0, 1023)
+	local ud = math.clamp(math.round((qd + 0.7071067811865475) * 723.3702371538382), 0, 1023)
+	local cq = qi * 1073741824 + ua + uc * 1024 + ud * 1048576
+	buffer.writeu32(S, o + 24, cq)
+	buffer.writeu32(S, o + 28, misc)
+end
+
+function Codec.quat(S, o)
+	local uq = buffer.readu32(S, o + 24)
+	local ui = uq // 1073741824
+	local ua = (uq % 1024) * 0.0013824179495338172 - 0.7071067811865475
+	local uc = ((uq // 1024) % 1024) * 0.0013824179495338172 - 0.7071067811865475
+	local ud = ((uq // 1048576) % 1024) * 0.0013824179495338172 - 0.7071067811865475
+	local um = math.sqrt(math.max(0, 1 - ua * ua - uc * uc - ud * ud))
+	local ux, uy, uz, uw
+	if ui == 0 then
+		ux, uy, uz, uw = um, ua, uc, ud
+	elseif ui == 1 then
+		ux, uy, uz, uw = ua, um, uc, ud
+	elseif ui == 2 then
+		ux, uy, uz, uw = ua, uc, um, ud
+	else
+		ux, uy, uz, uw = ua, uc, ud, um
+	end
+	return ux, uy, uz, uw
+end
+
+function Codec.cframe(S, o)
+	local uq = buffer.readu32(S, o + 24)
+	local ui = uq // 1073741824
+	local ua = (uq % 1024) * 0.0013824179495338172 - 0.7071067811865475
+	local uc = ((uq // 1024) % 1024) * 0.0013824179495338172 - 0.7071067811865475
+	local ud = ((uq // 1048576) % 1024) * 0.0013824179495338172 - 0.7071067811865475
+	local um = math.sqrt(math.max(0, 1 - ua * ua - uc * uc - ud * ud))
+	local ux, uy, uz, uw
+	if ui == 0 then
+		ux, uy, uz, uw = um, ua, uc, ud
+	elseif ui == 1 then
+		ux, uy, uz, uw = ua, um, uc, ud
+	elseif ui == 2 then
+		ux, uy, uz, uw = ua, uc, um, ud
+	else
+		ux, uy, uz, uw = ua, uc, ud, um
+	end
+	return CFrame.new(buffer.readi32(S, o) / 128, buffer.readi32(S, o + 4) / 128, buffer.readi32(S, o + 8) / 128, ux, uy, uz, uw)
+end
+
+function Codec.position(S, o)
+	return buffer.readi32(S, o) / 128, buffer.readi32(S, o + 4) / 128, buffer.readi32(S, o + 8) / 128
+end
+
+function Codec.velocity(S, o)
+	return buffer.readi32(S, o + 12) / 16, buffer.readi32(S, o + 16) / 16, buffer.readi32(S, o + 20) / 16
+end
+
+function Codec.pose(S, ao, bo, t, h)
+	local p0x = buffer.readi32(S, ao + 0) / 128
+	local p0y = buffer.readi32(S, ao + 4) / 128
+	local p0z = buffer.readi32(S, ao + 8) / 128
+	local p1x = buffer.readi32(S, bo + 0) / 128
+	local p1y = buffer.readi32(S, bo + 4) / 128
+	local p1z = buffer.readi32(S, bo + 8) / 128
+	local m0x = buffer.readi32(S, ao + 12) * (h / 16)
+	local m0y = buffer.readi32(S, ao + 16) * (h / 16)
+	local m0z = buffer.readi32(S, ao + 20) * (h / 16)
+	local m1x = buffer.readi32(S, bo + 12) * (h / 16)
+	local m1y = buffer.readi32(S, bo + 16) * (h / 16)
+	local m1z = buffer.readi32(S, bo + 20) * (h / 16)
+	local cx, cy, cz = p1x - p0x, p1y - p0y, p1z - p0z
+	local cl = cx * cx + cy * cy + cz * cz
+	local lim = 9 * cl + 1e-4
+	local l0 = m0x * m0x + m0y * m0y + m0z * m0z
+	if l0 > lim then
+		local s = math.sqrt(lim / l0)
+		m0x, m0y, m0z = m0x * s, m0y * s, m0z * s
+	end
+	local l1 = m1x * m1x + m1y * m1y + m1z * m1z
+	if l1 > lim then
+		local s = math.sqrt(lim / l1)
+		m1x, m1y, m1z = m1x * s, m1y * s, m1z * s
+	end
+	local t2 = t * t
+	local t3 = t2 * t
+	local h00 = 2 * t3 - 3 * t2 + 1
+	local h10 = t3 - 2 * t2 + t
+	local h01 = 3 * t2 - 2 * t3
+	local h11 = t3 - t2
+	local uq = buffer.readu32(S, ao + 24)
+	local ui = uq // 1073741824
+	local ua = (uq % 1024) * 0.0013824179495338172 - 0.7071067811865475
+	local uc = ((uq // 1024) % 1024) * 0.0013824179495338172 - 0.7071067811865475
+	local ud = ((uq // 1048576) % 1024) * 0.0013824179495338172 - 0.7071067811865475
+	local um = math.sqrt(math.max(0, 1 - ua * ua - uc * uc - ud * ud))
+	local ux, uy, uz, uw
+	if ui == 0 then
+		ux, uy, uz, uw = um, ua, uc, ud
+	elseif ui == 1 then
+		ux, uy, uz, uw = ua, um, uc, ud
+	elseif ui == 2 then
+		ux, uy, uz, uw = ua, uc, um, ud
+	else
+		ux, uy, uz, uw = ua, uc, ud, um
+	end
+	local vq = buffer.readu32(S, bo + 24)
+	local vi = vq // 1073741824
+	local va = (vq % 1024) * 0.0013824179495338172 - 0.7071067811865475
+	local vc = ((vq // 1024) % 1024) * 0.0013824179495338172 - 0.7071067811865475
+	local vd = ((vq // 1048576) % 1024) * 0.0013824179495338172 - 0.7071067811865475
+	local vm = math.sqrt(math.max(0, 1 - va * va - vc * vc - vd * vd))
+	local vx, vy, vz, vw
+	if vi == 0 then
+		vx, vy, vz, vw = vm, va, vc, vd
+	elseif vi == 1 then
+		vx, vy, vz, vw = va, vm, vc, vd
+	elseif vi == 2 then
+		vx, vy, vz, vw = va, vc, vm, vd
+	else
+		vx, vy, vz, vw = va, vc, vd, vm
+	end
+	if ux * vx + uy * vy + uz * vz + uw * vw < 0 then
+		vx, vy, vz, vw = -vx, -vy, -vz, -vw
+	end
+	local qx = ux + (vx - ux) * t
+	local qy = uy + (vy - uy) * t
+	local qz = uz + (vz - uz) * t
+	local qw = uw + (vw - uw) * t
+	local ql = 1 / math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw)
+	return h00 * p0x + h10 * m0x + h01 * p1x + h11 * m1x,
+		h00 * p0y + h10 * m0y + h01 * p1y + h11 * m1y,
+		h00 * p0z + h10 * m0z + h01 * p1z + h11 * m1z,
+		qx * ql, qy * ql, qz * ql, qw * ql
+end
+
+function Codec.extrap(S, ao, e)
+	local k = e / 16
+	local uq = buffer.readu32(S, ao + 24)
+	local ui = uq // 1073741824
+	local ua = (uq % 1024) * 0.0013824179495338172 - 0.7071067811865475
+	local uc = ((uq // 1024) % 1024) * 0.0013824179495338172 - 0.7071067811865475
+	local ud = ((uq // 1048576) % 1024) * 0.0013824179495338172 - 0.7071067811865475
+	local um = math.sqrt(math.max(0, 1 - ua * ua - uc * uc - ud * ud))
+	local ux, uy, uz, uw
+	if ui == 0 then
+		ux, uy, uz, uw = um, ua, uc, ud
+	elseif ui == 1 then
+		ux, uy, uz, uw = ua, um, uc, ud
+	elseif ui == 2 then
+		ux, uy, uz, uw = ua, uc, um, ud
+	else
+		ux, uy, uz, uw = ua, uc, ud, um
+	end
+	return buffer.readi32(S, ao) / 128 + buffer.readi32(S, ao + 12) * k,
+		buffer.readi32(S, ao + 4) / 128 + buffer.readi32(S, ao + 16) * k,
+		buffer.readi32(S, ao + 8) / 128 + buffer.readi32(S, ao + 20) * k,
+		ux, uy, uz, uw
+end
+
+function Codec.extrapR(S, ao, po, e, h)
+	local x, y, z, ux, uy, uz, uw = Codec.extrap(S, ao, e)
+	if h > 0 and e > 0 then
+		local vx, vy, vz, vw = Codec.quat(S, po)
+		local dq = ux * vx + uy * vy + uz * vz + uw * vw
+		if dq < 0 then
+			vx, vy, vz, vw = -vx, -vy, -vz, -vw
+			dq = -dq
+		end
+		if dq >= 0.98 then
+			local f = math.min(1, e / h)
+			ux, uy, uz, uw = ux + (ux - vx) * f, uy + (uy - vy) * f, uz + (uz - vz) * f, uw + (uw - vw) * f
+			local ql = 1 / math.sqrt(ux * ux + uy * uy + uz * uz + uw * uw)
+			ux, uy, uz, uw = ux * ql, uy * ql, uz * ql, uw * ql
+		end
+	end
+	return x, y, z, ux, uy, uz, uw
+end
+
+function Codec.writeFull(b, off, acc, n, gap, d0, S, so)
+	do
+		local m = gap + 1
+		local L = 31 - bit32.countlz(m)
+		local p = bit32.lshift(1, L)
+		if L < 16 then
+			local v = p + (m - p) * (p + p)
+			local nb = L + L + 1
+			acc = bit32.bor(acc, bit32.lshift(v, n))
+			n += nb
+			if n >= 32 then
+				buffer.writeu32(b, off, acc)
+				off += 4
+				n -= 32
+				acc = bit32.rshift(v, nb - n)
+			end
+		else
+			acc = bit32.bor(acc, bit32.lshift(p, n))
+			n += L + 1
+			if n >= 32 then
+				buffer.writeu32(b, off, acc)
+				off += 4
+				n -= 32
+				acc = bit32.rshift(p, L + 1 - n)
+			end
+			local lo = m - p
+			acc = bit32.bor(acc, bit32.lshift(lo, n))
+			n += L
+			if n >= 32 then
+				buffer.writeu32(b, off, acc)
+				off += 4
+				n -= 32
+				acc = bit32.rshift(lo, L - n)
+			end
+		end
+	end
+	if d0 > 0 then
+		acc = bit32.bor(acc, bit32.lshift(0, n))
+		n += 1
+		if n >= 32 then
+			buffer.writeu32(b, off, acc)
+			off += 4
+			n -= 32
+			acc = bit32.rshift(0, 1 - n)
+		end
+	end
+	acc = bit32.bor(acc, bit32.lshift(1, n))
+	n += 1
+	if n >= 32 then
+		buffer.writeu32(b, off, acc)
+		off += 4
+		n -= 32
+		acc = bit32.rshift(1, 1 - n)
+	end
+	do
+		local v = buffer.readi32(S, so + 0) + 1048576
+		acc = bit32.bor(acc, bit32.lshift(v, n))
+		n += 21
+		if n >= 32 then
+			buffer.writeu32(b, off, acc)
+			off += 4
+			n -= 32
+			acc = bit32.rshift(v, 21 - n)
+		end
+	end
+	do
+		local v = buffer.readi32(S, so + 4) + 1048576
+		acc = bit32.bor(acc, bit32.lshift(v, n))
+		n += 21
+		if n >= 32 then
+			buffer.writeu32(b, off, acc)
+			off += 4
+			n -= 32
+			acc = bit32.rshift(v, 21 - n)
+		end
+	end
+	do
+		local v = buffer.readi32(S, so + 8) + 1048576
+		acc = bit32.bor(acc, bit32.lshift(v, n))
+		n += 21
+		if n >= 32 then
+			buffer.writeu32(b, off, acc)
+			off += 4
+			n -= 32
+			acc = bit32.rshift(v, 21 - n)
+		end
+	end
+	do
+		local v = buffer.readi32(S, so + 12) + 8192
+		acc = bit32.bor(acc, bit32.lshift(v, n))
+		n += 14
+		if n >= 32 then
+			buffer.writeu32(b, off, acc)
+			off += 4
+			n -= 32
+			acc = bit32.rshift(v, 14 - n)
+		end
+	end
+	do
+		local v = buffer.readi32(S, so + 16) + 8192
+		acc = bit32.bor(acc, bit32.lshift(v, n))
+		n += 14
+		if n >= 32 then
+			buffer.writeu32(b, off, acc)
+			off += 4
+			n -= 32
+			acc = bit32.rshift(v, 14 - n)
+		end
+	end
+	do
+		local v = buffer.readi32(S, so + 20) + 8192
+		acc = bit32.bor(acc, bit32.lshift(v, n))
+		n += 14
+		if n >= 32 then
+			buffer.writeu32(b, off, acc)
+			off += 4
+			n -= 32
+			acc = bit32.rshift(v, 14 - n)
+		end
+	end
+	do
+		local q = buffer.readu32(S, so + 24)
+		local lo = bit32.band(q, 65535)
+		acc = bit32.bor(acc, bit32.lshift(lo, n))
+		n += 16
+		if n >= 32 then
+			buffer.writeu32(b, off, acc)
+			off += 4
+			n -= 32
+			acc = bit32.rshift(lo, 16 - n)
+		end
+		local hi = bit32.rshift(q, 16)
+		acc = bit32.bor(acc, bit32.lshift(hi, n))
+		n += 16
+		if n >= 32 then
+			buffer.writeu32(b, off, acc)
+			off += 4
+			n -= 32
+			acc = bit32.rshift(hi, 16 - n)
+		end
+	end
+	do
+		local v = buffer.readu32(S, so + 28)
+		acc = bit32.bor(acc, bit32.lshift(v, n))
+		n += MW
+		if n >= 32 then
+			buffer.writeu32(b, off, acc)
+			off += 4
+			n -= 32
+			acc = bit32.rshift(v, MW - n)
+		end
+	end
+	return off, acc, n
+end
+
+function Codec.writePrefix(b, off, acc, n, gap, d, d0)
+	do
+		local m = gap + 1
+		local L = 31 - bit32.countlz(m)
+		local p = bit32.lshift(1, L)
+		if L < 16 then
+			local v = p + (m - p) * (p + p)
+			local nb = L + L + 1
+			acc = bit32.bor(acc, bit32.lshift(v, n))
+			n += nb
+			if n >= 32 then
+				buffer.writeu32(b, off, acc)
+				off += 4
+				n -= 32
+				acc = bit32.rshift(v, nb - n)
+			end
+		else
+			acc = bit32.bor(acc, bit32.lshift(p, n))
+			n += L + 1
+			if n >= 32 then
+				buffer.writeu32(b, off, acc)
+				off += 4
+				n -= 32
+				acc = bit32.rshift(p, L + 1 - n)
+			end
+			local lo = m - p
+			acc = bit32.bor(acc, bit32.lshift(lo, n))
+			n += L
+			if n >= 32 then
+				buffer.writeu32(b, off, acc)
+				off += 4
+				n -= 32
+				acc = bit32.rshift(lo, L - n)
+			end
+		end
+	end
+	if d0 > 0 and d == d0 then
+		acc = bit32.bor(acc, bit32.lshift(1, n))
+		n += 1
+		if n >= 32 then
+			buffer.writeu32(b, off, acc)
+			off += 4
+			n -= 32
+			acc = bit32.rshift(1, 1 - n)
+		end
+	else
+		if d0 > 0 then
+			acc = bit32.bor(acc, bit32.lshift(0, n))
+			n += 1
+			if n >= 32 then
+				buffer.writeu32(b, off, acc)
+				off += 4
+				n -= 32
+				acc = bit32.rshift(0, 1 - n)
+			end
+		end
+		do
+			local m = d + 1
+			local L = 31 - bit32.countlz(m)
+			local p = bit32.lshift(1, L)
+			if L < 16 then
+				local v = p + (m - p) * (p + p)
+				local nb = L + L + 1
+				acc = bit32.bor(acc, bit32.lshift(v, n))
+				n += nb
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(v, nb - n)
+				end
+			else
+				acc = bit32.bor(acc, bit32.lshift(p, n))
+				n += L + 1
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(p, L + 1 - n)
+				end
+				local lo = m - p
+				acc = bit32.bor(acc, bit32.lshift(lo, n))
+				n += L
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(lo, L - n)
+				end
+			end
+		end
+	end
+	return off, acc, n
+end
+
+function Codec.copyBits(b, off, acc, n, src, sb, nb)
+	local o = bit32.rshift(sb, 3)
+	while nb >= 32 do
+		local v = buffer.readu32(src, o)
+		o += 4
+		nb -= 32
+		buffer.writeu32(b, off, bit32.bor(acc, bit32.lshift(v, n)))
+		off += 4
+		acc = bit32.rshift(v, 32 - n)
+	end
+	if nb > 0 then
+		local v = bit32.extract(buffer.readu32(src, o), 0, nb)
+		acc = bit32.bor(acc, bit32.lshift(v, n))
+		n += nb
+		if n >= 32 then
+			buffer.writeu32(b, off, acc)
+			off += 4
+			n -= 32
+			acc = bit32.rshift(v, nb - n)
+		end
+	end
+	return off, acc, n
+end
+
+function Codec.canon(D, dof, S, so, k)
+	buffer.copy(D, dof, S, so, 32)
+	if k > 0 then
+		local step = bit32.lshift(1, k)
+		local half = step // 2
+		buffer.writei32(D, dof + 0, (buffer.readi32(S, so + 0) + half) // step * step)
+		buffer.writei32(D, dof + 4, (buffer.readi32(S, so + 4) + half) // step * step)
+		buffer.writei32(D, dof + 8, (buffer.readi32(S, so + 8) + half) // step * step)
+		buffer.writei32(D, dof + 12, (buffer.readi32(S, so + 12) + half) // step * step)
+		buffer.writei32(D, dof + 16, (buffer.readi32(S, so + 16) + half) // step * step)
+		buffer.writei32(D, dof + 20, (buffer.readi32(S, so + 20) + half) // step * step)
+	end
+end
+
+function Codec.writeDelta(b, off, acc, n, gap, d, d0, S, so, B, bo, kb, E, k)
+	local pv, pn = 3, 2
+	if gap ~= 0 or d0 == 0 or d ~= d0 then
+		pv, pn = 0, 0
+		do
+			local m = gap + 1
+			local L = 31 - bit32.countlz(m)
+			local p = bit32.lshift(1, L)
+			if L < 16 then
+				local v = p + (m - p) * (p + p)
+				local nb = L + L + 1
+				acc = bit32.bor(acc, bit32.lshift(v, n))
+				n += nb
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(v, nb - n)
+				end
+			else
+				acc = bit32.bor(acc, bit32.lshift(p, n))
+				n += L + 1
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(p, L + 1 - n)
+				end
+				local lo = m - p
+				acc = bit32.bor(acc, bit32.lshift(lo, n))
+				n += L
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(lo, L - n)
+				end
+			end
+		end
+		if d0 > 0 and d == d0 then
+			acc = bit32.bor(acc, bit32.lshift(1, n))
+			n += 1
+			if n >= 32 then
+				buffer.writeu32(b, off, acc)
+				off += 4
+				n -= 32
+				acc = bit32.rshift(1, 1 - n)
+			end
+		else
+			if d0 > 0 then
+				acc = bit32.bor(acc, bit32.lshift(0, n))
+				n += 1
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(0, 1 - n)
+				end
+			end
+			do
+				local m = d + 1
+				local L = 31 - bit32.countlz(m)
+				local p = bit32.lshift(1, L)
+				if L < 16 then
+					local v = p + (m - p) * (p + p)
+					local nb = L + L + 1
+					acc = bit32.bor(acc, bit32.lshift(v, n))
+					n += nb
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(v, nb - n)
+					end
+				else
+					acc = bit32.bor(acc, bit32.lshift(p, n))
+					n += L + 1
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(p, L + 1 - n)
+					end
+					local lo = m - p
+					acc = bit32.bor(acc, bit32.lshift(lo, n))
+					n += L
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(lo, L - n)
+					end
+				end
+			end
+		end
+	end
+	local bpx = buffer.readi32(B, bo + 0)
+	local bpy = buffer.readi32(B, bo + 4)
+	local bpz = buffer.readi32(B, bo + 8)
+	local bvx = buffer.readi32(B, bo + 12)
+	local bvy = buffer.readi32(B, bo + 16)
+	local bvz = buffer.readi32(B, bo + 20)
+	if kb > 0 then
+		local sb = bit32.lshift(1, kb)
+		local hb = sb // 2
+		bpx = (bpx + hb) // sb * sb
+		bvx = (bvx + hb) // sb * sb
+		bpy = (bpy + hb) // sb * sb
+		bvy = (bvy + hb) // sb * sb
+		bpz = (bpz + hb) // sb * sb
+		bvz = (bvz + hb) // sb * sb
+	end
+	local EK = E * 8
+	local ppx = bpx + (bvx * EK + 50000) // 100000
+	local ppy = bpy + (bvy * EK + 50000) // 100000
+	local ppz = bpz + (bvz * EK + 50000) // 100000
+	local rpx, rpy, rpz, rvx, rvy, rvz
+	if k == 0 then
+		rpx = buffer.readi32(S, so + 0) - ppx
+		rpy = buffer.readi32(S, so + 4) - ppy
+		rpz = buffer.readi32(S, so + 8) - ppz
+		rvx = buffer.readi32(S, so + 12) - bvx
+		rvy = buffer.readi32(S, so + 16) - bvy
+		rvz = buffer.readi32(S, so + 20) - bvz
+	else
+		local step = bit32.lshift(1, k)
+		local half = step // 2
+		rpx = (buffer.readi32(S, so + 0) + half) // step - (ppx + half) // step
+		rpy = (buffer.readi32(S, so + 4) + half) // step - (ppy + half) // step
+		rpz = (buffer.readi32(S, so + 8) + half) // step - (ppz + half) // step
+		rvx = (buffer.readi32(S, so + 12) + half) // step - (bvx + half) // step
+		rvy = (buffer.readi32(S, so + 16) + half) // step - (bvy + half) // step
+		rvz = (buffer.readi32(S, so + 20) + half) // step - (bvz + half) // step
+	end
+	local cq = buffer.readu32(S, so + 24)
+	local bq = buffer.readu32(B, bo + 24)
+	local cm = buffer.readu32(S, so + 28)
+	local pf = rpx ~= 0 or rpy ~= 0 or rpz ~= 0
+	local vf = rvx ~= 0 or rvy ~= 0 or rvz ~= 0
+	local rf = cq ~= bq
+	local mf = cm ~= buffer.readu32(B, bo + 28)
+	if k > 0 or pf or vf or rf or mf then
+		local h, hn
+		if k == 0 then
+			h = 1
+			hn = 2
+		else
+			h = 3 + (k - 1) * 4
+			hn = 4
+		end
+		if pf then h += bit32.lshift(1, hn) end
+		if vf then h += bit32.lshift(2, hn) end
+		if rf then h += bit32.lshift(4, hn) end
+		if mf then h += bit32.lshift(8, hn) end
+		h = pv + bit32.lshift(h, pn)
+		hn += 4 + pn
+		acc = bit32.bor(acc, bit32.lshift(h, n))
+		n += hn
+		if n >= 32 then
+			buffer.writeu32(b, off, acc)
+			off += 4
+			n -= 32
+			acc = bit32.rshift(h, hn - n)
+		end
+		if pf then
+			do
+				local z0 = bit32.bxor(bit32.lshift(rpx, 1), bit32.arshift(rpx, 31))
+				local z1 = bit32.bxor(bit32.lshift(rpy, 1), bit32.arshift(rpy, 31))
+				local z2 = bit32.bxor(bit32.lshift(rpz, 1), bit32.arshift(rpz, 31))
+				local m0, m1, m2 = math.min(z0, 1), math.min(z1, 1), math.min(z2, 1)
+				local W = 32 - bit32.countlz(bit32.bor(z0, z1, z2))
+				local c = W - 1
+				if W > 15 then
+					if W > 24 then error("Quanta: residual too large") end
+					W, c = 24, 15
+				end
+				local hv = m0 + m1 + m1 + m2 * 4 + c * 8
+				if W <= 8 then
+					local s1 = 7 + W * m0
+					local s2 = s1 + W * m1
+					local v = hv + bit32.lshift(z0, 7) + bit32.lshift(z1, s1) + bit32.lshift(z2, s2)
+					local nb = s2 + W * m2
+					acc = bit32.bor(acc, bit32.lshift(v, n))
+					n += nb
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(v, nb - n)
+					end
+				else
+					acc = bit32.bor(acc, bit32.lshift(hv, n))
+					n += 7
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(hv, 7 - n)
+					end
+					local n0 = W * m0
+					acc = bit32.bor(acc, bit32.lshift(z0, n))
+					n += n0
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(z0, n0 - n)
+					end
+					local n1 = W * m1
+					acc = bit32.bor(acc, bit32.lshift(z1, n))
+					n += n1
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(z1, n1 - n)
+					end
+					local n2 = W * m2
+					acc = bit32.bor(acc, bit32.lshift(z2, n))
+					n += n2
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(z2, n2 - n)
+					end
+				end
+			end
+		end
+		if vf then
+			do
+				local z0 = bit32.bxor(bit32.lshift(rvx, 1), bit32.arshift(rvx, 31))
+				local z1 = bit32.bxor(bit32.lshift(rvy, 1), bit32.arshift(rvy, 31))
+				local z2 = bit32.bxor(bit32.lshift(rvz, 1), bit32.arshift(rvz, 31))
+				local m0, m1, m2 = math.min(z0, 1), math.min(z1, 1), math.min(z2, 1)
+				local W = 32 - bit32.countlz(bit32.bor(z0, z1, z2))
+				local c = W - 1
+				if W > 15 then
+					if W > 24 then error("Quanta: residual too large") end
+					W, c = 24, 15
+				end
+				local hv = m0 + m1 + m1 + m2 * 4 + c * 8
+				if W <= 8 then
+					local s1 = 7 + W * m0
+					local s2 = s1 + W * m1
+					local v = hv + bit32.lshift(z0, 7) + bit32.lshift(z1, s1) + bit32.lshift(z2, s2)
+					local nb = s2 + W * m2
+					acc = bit32.bor(acc, bit32.lshift(v, n))
+					n += nb
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(v, nb - n)
+					end
+				else
+					acc = bit32.bor(acc, bit32.lshift(hv, n))
+					n += 7
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(hv, 7 - n)
+					end
+					local n0 = W * m0
+					acc = bit32.bor(acc, bit32.lshift(z0, n))
+					n += n0
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(z0, n0 - n)
+					end
+					local n1 = W * m1
+					acc = bit32.bor(acc, bit32.lshift(z1, n))
+					n += n1
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(z1, n1 - n)
+					end
+					local n2 = W * m2
+					acc = bit32.bor(acc, bit32.lshift(z2, n))
+					n += n2
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(z2, n2 - n)
+					end
+				end
+			end
+		end
+		if rf then
+			if bit32.rshift(cq, 30) == bit32.rshift(bq, 30) then
+				acc = bit32.bor(acc, bit32.lshift(1, n))
+				n += 1
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(1, 1 - n)
+				end
+				local da = bit32.band(cq, 1023) - bit32.band(bq, 1023)
+				local dc = bit32.extract(cq, 10, 10) - bit32.extract(bq, 10, 10)
+				local dd = bit32.extract(cq, 20, 10) - bit32.extract(bq, 20, 10)
+				do
+					local z0 = bit32.bxor(bit32.lshift(da, 1), bit32.arshift(da, 31))
+					local z1 = bit32.bxor(bit32.lshift(dc, 1), bit32.arshift(dc, 31))
+					local z2 = bit32.bxor(bit32.lshift(dd, 1), bit32.arshift(dd, 31))
+					local m0, m1, m2 = math.min(z0, 1), math.min(z1, 1), math.min(z2, 1)
+					local W = 32 - bit32.countlz(bit32.bor(z0, z1, z2))
+					local c = W - 1
+					if W > 15 then
+						if W > 24 then error("Quanta: residual too large") end
+						W, c = 24, 15
+					end
+					local hv = m0 + m1 + m1 + m2 * 4 + c * 8
+					if W <= 8 then
+						local s1 = 7 + W * m0
+						local s2 = s1 + W * m1
+						local v = hv + bit32.lshift(z0, 7) + bit32.lshift(z1, s1) + bit32.lshift(z2, s2)
+						local nb = s2 + W * m2
+						acc = bit32.bor(acc, bit32.lshift(v, n))
+						n += nb
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(v, nb - n)
+						end
+					else
+						acc = bit32.bor(acc, bit32.lshift(hv, n))
+						n += 7
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(hv, 7 - n)
+						end
+						local n0 = W * m0
+						acc = bit32.bor(acc, bit32.lshift(z0, n))
+						n += n0
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(z0, n0 - n)
+						end
+						local n1 = W * m1
+						acc = bit32.bor(acc, bit32.lshift(z1, n))
+						n += n1
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(z1, n1 - n)
+						end
+						local n2 = W * m2
+						acc = bit32.bor(acc, bit32.lshift(z2, n))
+						n += n2
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(z2, n2 - n)
+						end
+					end
+				end
+			else
+				acc = bit32.bor(acc, bit32.lshift(0, n))
+				n += 1
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(0, 1 - n)
+				end
+				local lo = bit32.band(cq, 65535)
+				acc = bit32.bor(acc, bit32.lshift(lo, n))
+				n += 16
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(lo, 16 - n)
+				end
+				local hi = bit32.rshift(cq, 16)
+				acc = bit32.bor(acc, bit32.lshift(hi, n))
+				n += 16
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(hi, 16 - n)
+				end
+			end
+		end
+		if mf then
+			acc = bit32.bor(acc, bit32.lshift(cm, n))
+			n += MW
+			if n >= 32 then
+				buffer.writeu32(b, off, acc)
+				off += 4
+				n -= 32
+				acc = bit32.rshift(cm, MW - n)
+			end
+		end
+	else
+		local zn = pn + 1
+		acc = bit32.bor(acc, bit32.lshift(pv, n))
+		n += zn
+		if n >= 32 then
+			buffer.writeu32(b, off, acc)
+			off += 4
+			n -= 32
+			acc = bit32.rshift(pv, zn - n)
+		end
+	end
+	return off, acc, n
+end
+
+function Codec.writeBody(b, off, acc, n, S, so, B, bo, kb, E, k)
+	local bpx = buffer.readi32(B, bo + 0)
+	local bpy = buffer.readi32(B, bo + 4)
+	local bpz = buffer.readi32(B, bo + 8)
+	local bvx = buffer.readi32(B, bo + 12)
+	local bvy = buffer.readi32(B, bo + 16)
+	local bvz = buffer.readi32(B, bo + 20)
+	if kb > 0 then
+		local sb = bit32.lshift(1, kb)
+		local hb = sb // 2
+		bpx = (bpx + hb) // sb * sb
+		bvx = (bvx + hb) // sb * sb
+		bpy = (bpy + hb) // sb * sb
+		bvy = (bvy + hb) // sb * sb
+		bpz = (bpz + hb) // sb * sb
+		bvz = (bvz + hb) // sb * sb
+	end
+	local EK = E * 8
+	local ppx = bpx + (bvx * EK + 50000) // 100000
+	local ppy = bpy + (bvy * EK + 50000) // 100000
+	local ppz = bpz + (bvz * EK + 50000) // 100000
+	local rpx, rpy, rpz, rvx, rvy, rvz
+	if k == 0 then
+		rpx = buffer.readi32(S, so + 0) - ppx
+		rpy = buffer.readi32(S, so + 4) - ppy
+		rpz = buffer.readi32(S, so + 8) - ppz
+		rvx = buffer.readi32(S, so + 12) - bvx
+		rvy = buffer.readi32(S, so + 16) - bvy
+		rvz = buffer.readi32(S, so + 20) - bvz
+	else
+		local step = bit32.lshift(1, k)
+		local half = step // 2
+		rpx = (buffer.readi32(S, so + 0) + half) // step - (ppx + half) // step
+		rpy = (buffer.readi32(S, so + 4) + half) // step - (ppy + half) // step
+		rpz = (buffer.readi32(S, so + 8) + half) // step - (ppz + half) // step
+		rvx = (buffer.readi32(S, so + 12) + half) // step - (bvx + half) // step
+		rvy = (buffer.readi32(S, so + 16) + half) // step - (bvy + half) // step
+		rvz = (buffer.readi32(S, so + 20) + half) // step - (bvz + half) // step
+	end
+	local cq = buffer.readu32(S, so + 24)
+	local bq = buffer.readu32(B, bo + 24)
+	local cm = buffer.readu32(S, so + 28)
+	local pf = rpx ~= 0 or rpy ~= 0 or rpz ~= 0
+	local vf = rvx ~= 0 or rvy ~= 0 or rvz ~= 0
+	local rf = cq ~= bq
+	local mf = cm ~= buffer.readu32(B, bo + 28)
+	if k > 0 or pf or vf or rf or mf then
+		local h, hn
+		if k == 0 then
+			h = 1
+			hn = 2
+		else
+			h = 3 + (k - 1) * 4
+			hn = 4
+		end
+		if pf then h += bit32.lshift(1, hn) end
+		if vf then h += bit32.lshift(2, hn) end
+		if rf then h += bit32.lshift(4, hn) end
+		if mf then h += bit32.lshift(8, hn) end
+		hn += 4
+		acc = bit32.bor(acc, bit32.lshift(h, n))
+		n += hn
+		if n >= 32 then
+			buffer.writeu32(b, off, acc)
+			off += 4
+			n -= 32
+			acc = bit32.rshift(h, hn - n)
+		end
+		if pf then
+			do
+				local z0 = bit32.bxor(bit32.lshift(rpx, 1), bit32.arshift(rpx, 31))
+				local z1 = bit32.bxor(bit32.lshift(rpy, 1), bit32.arshift(rpy, 31))
+				local z2 = bit32.bxor(bit32.lshift(rpz, 1), bit32.arshift(rpz, 31))
+				local m0, m1, m2 = math.min(z0, 1), math.min(z1, 1), math.min(z2, 1)
+				local W = 32 - bit32.countlz(bit32.bor(z0, z1, z2))
+				local c = W - 1
+				if W > 15 then
+					if W > 24 then error("Quanta: residual too large") end
+					W, c = 24, 15
+				end
+				local hv = m0 + m1 + m1 + m2 * 4 + c * 8
+				if W <= 8 then
+					local s1 = 7 + W * m0
+					local s2 = s1 + W * m1
+					local v = hv + bit32.lshift(z0, 7) + bit32.lshift(z1, s1) + bit32.lshift(z2, s2)
+					local nb = s2 + W * m2
+					acc = bit32.bor(acc, bit32.lshift(v, n))
+					n += nb
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(v, nb - n)
+					end
+				else
+					acc = bit32.bor(acc, bit32.lshift(hv, n))
+					n += 7
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(hv, 7 - n)
+					end
+					local n0 = W * m0
+					acc = bit32.bor(acc, bit32.lshift(z0, n))
+					n += n0
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(z0, n0 - n)
+					end
+					local n1 = W * m1
+					acc = bit32.bor(acc, bit32.lshift(z1, n))
+					n += n1
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(z1, n1 - n)
+					end
+					local n2 = W * m2
+					acc = bit32.bor(acc, bit32.lshift(z2, n))
+					n += n2
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(z2, n2 - n)
+					end
+				end
+			end
+		end
+		if vf then
+			do
+				local z0 = bit32.bxor(bit32.lshift(rvx, 1), bit32.arshift(rvx, 31))
+				local z1 = bit32.bxor(bit32.lshift(rvy, 1), bit32.arshift(rvy, 31))
+				local z2 = bit32.bxor(bit32.lshift(rvz, 1), bit32.arshift(rvz, 31))
+				local m0, m1, m2 = math.min(z0, 1), math.min(z1, 1), math.min(z2, 1)
+				local W = 32 - bit32.countlz(bit32.bor(z0, z1, z2))
+				local c = W - 1
+				if W > 15 then
+					if W > 24 then error("Quanta: residual too large") end
+					W, c = 24, 15
+				end
+				local hv = m0 + m1 + m1 + m2 * 4 + c * 8
+				if W <= 8 then
+					local s1 = 7 + W * m0
+					local s2 = s1 + W * m1
+					local v = hv + bit32.lshift(z0, 7) + bit32.lshift(z1, s1) + bit32.lshift(z2, s2)
+					local nb = s2 + W * m2
+					acc = bit32.bor(acc, bit32.lshift(v, n))
+					n += nb
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(v, nb - n)
+					end
+				else
+					acc = bit32.bor(acc, bit32.lshift(hv, n))
+					n += 7
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(hv, 7 - n)
+					end
+					local n0 = W * m0
+					acc = bit32.bor(acc, bit32.lshift(z0, n))
+					n += n0
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(z0, n0 - n)
+					end
+					local n1 = W * m1
+					acc = bit32.bor(acc, bit32.lshift(z1, n))
+					n += n1
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(z1, n1 - n)
+					end
+					local n2 = W * m2
+					acc = bit32.bor(acc, bit32.lshift(z2, n))
+					n += n2
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(z2, n2 - n)
+					end
+				end
+			end
+		end
+		if rf then
+			if bit32.rshift(cq, 30) == bit32.rshift(bq, 30) then
+				acc = bit32.bor(acc, bit32.lshift(1, n))
+				n += 1
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(1, 1 - n)
+				end
+				local da = bit32.band(cq, 1023) - bit32.band(bq, 1023)
+				local dc = bit32.extract(cq, 10, 10) - bit32.extract(bq, 10, 10)
+				local dd = bit32.extract(cq, 20, 10) - bit32.extract(bq, 20, 10)
+				do
+					local z0 = bit32.bxor(bit32.lshift(da, 1), bit32.arshift(da, 31))
+					local z1 = bit32.bxor(bit32.lshift(dc, 1), bit32.arshift(dc, 31))
+					local z2 = bit32.bxor(bit32.lshift(dd, 1), bit32.arshift(dd, 31))
+					local m0, m1, m2 = math.min(z0, 1), math.min(z1, 1), math.min(z2, 1)
+					local W = 32 - bit32.countlz(bit32.bor(z0, z1, z2))
+					local c = W - 1
+					if W > 15 then
+						if W > 24 then error("Quanta: residual too large") end
+						W, c = 24, 15
+					end
+					local hv = m0 + m1 + m1 + m2 * 4 + c * 8
+					if W <= 8 then
+						local s1 = 7 + W * m0
+						local s2 = s1 + W * m1
+						local v = hv + bit32.lshift(z0, 7) + bit32.lshift(z1, s1) + bit32.lshift(z2, s2)
+						local nb = s2 + W * m2
+						acc = bit32.bor(acc, bit32.lshift(v, n))
+						n += nb
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(v, nb - n)
+						end
+					else
+						acc = bit32.bor(acc, bit32.lshift(hv, n))
+						n += 7
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(hv, 7 - n)
+						end
+						local n0 = W * m0
+						acc = bit32.bor(acc, bit32.lshift(z0, n))
+						n += n0
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(z0, n0 - n)
+						end
+						local n1 = W * m1
+						acc = bit32.bor(acc, bit32.lshift(z1, n))
+						n += n1
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(z1, n1 - n)
+						end
+						local n2 = W * m2
+						acc = bit32.bor(acc, bit32.lshift(z2, n))
+						n += n2
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(z2, n2 - n)
+						end
+					end
+				end
+			else
+				acc = bit32.bor(acc, bit32.lshift(0, n))
+				n += 1
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(0, 1 - n)
+				end
+				local lo = bit32.band(cq, 65535)
+				acc = bit32.bor(acc, bit32.lshift(lo, n))
+				n += 16
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(lo, 16 - n)
+				end
+				local hi = bit32.rshift(cq, 16)
+				acc = bit32.bor(acc, bit32.lshift(hi, n))
+				n += 16
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(hi, 16 - n)
+				end
+			end
+		end
+		if mf then
+			acc = bit32.bor(acc, bit32.lshift(cm, n))
+			n += MW
+			if n >= 32 then
+				buffer.writeu32(b, off, acc)
+				off += 4
+				n -= 32
+				acc = bit32.rshift(cm, MW - n)
+			end
+		end
+	else
+		acc = bit32.bor(acc, bit32.lshift(0, n))
+		n += 1
+		if n >= 32 then
+			buffer.writeu32(b, off, acc)
+			off += 4
+			n -= 32
+			acc = bit32.rshift(0, 1 - n)
+		end
+	end
+	return off, acc, n
+end
+
+function Codec.packAll(H, RING, ti, NA, ACT, CFT, VT, io, MISC)
+	local S = H
+	for i = 1, NA do
+		local s = ACT[i]
+		local so = (s * RING + ti) * 32
+		local cf = CFT[io + s]
+		local vo = (io + s) * 3
+		local vx, vy, vz = VT[vo - 2], VT[vo - 1], VT[vo]
+		local misc = MISC[s + 1]
+		local x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 = GC(cf)
+		buffer.writei32(S, so + 0, math.clamp(math.round(x * 128), -1048576, 1048575))
+		buffer.writei32(S, so + 4, math.clamp(math.round(y * 128), -1048576, 1048575))
+		buffer.writei32(S, so + 8, math.clamp(math.round(z * 128), -1048576, 1048575))
+		buffer.writei32(S, so + 12, math.clamp(math.round(vx * 16), -8192, 8191))
+		buffer.writei32(S, so + 16, math.clamp(math.round(vy * 16), -8192, 8191))
+		buffer.writei32(S, so + 20, math.clamp(math.round(vz * 16), -8192, 8191))
+		local tr = r00 + r11 + r22
+		local qi, qa, qc, qd
+		if tr >= r00 and tr >= r11 and tr >= r22 then
+			local inv = 0.5 / math.sqrt(1 + tr)
+			qi, qa, qc, qd = 3, (r21 - r12) * inv, (r02 - r20) * inv, (r10 - r01) * inv
+		elseif r00 >= r11 and r00 >= r22 then
+			local inv = 0.5 / math.sqrt(1 + r00 - r11 - r22)
+			qi, qa, qc, qd = 0, (r01 + r10) * inv, (r02 + r20) * inv, (r21 - r12) * inv
+		elseif r11 >= r22 then
+			local inv = 0.5 / math.sqrt(1 + r11 - r00 - r22)
+			qi, qa, qc, qd = 1, (r01 + r10) * inv, (r12 + r21) * inv, (r02 - r20) * inv
+		else
+			local inv = 0.5 / math.sqrt(1 + r22 - r00 - r11)
+			qi, qa, qc, qd = 2, (r02 + r20) * inv, (r12 + r21) * inv, (r10 - r01) * inv
+		end
+		local ua = math.clamp(math.round((qa + 0.7071067811865475) * 723.3702371538382), 0, 1023)
+		local uc = math.clamp(math.round((qc + 0.7071067811865475) * 723.3702371538382), 0, 1023)
+		local ud = math.clamp(math.round((qd + 0.7071067811865475) * 723.3702371538382), 0, 1023)
+		local cq = qi * 1073741824 + ua + uc * 1024 + ud * 1048576
+		buffer.writeu32(S, so + 24, cq)
+		buffer.writeu32(S, so + 28, misc)
+	end
+end
+
+function Codec.encodeTick(b, off, acc, n, H, RING, ti, NA, ACT, CFT, VT, io, MISC, MB, TT, st, d0, budget, SZ)
+	local S, B = H, H
+	local prev = -1
+	local count = 0
+	local lim = budget * 8
+	for i = 1, NA do
+		local s = ACT[i]
+		local so = (s * RING + ti) * 32
+		local cf = CFT[io + s]
+		local vo = (io + s) * 3
+		local vx, vy, vz = VT[vo - 2], VT[vo - 1], VT[vo]
+		local misc = MISC[s + 1]
+		local meta = buffer.readu32(MB, i * 4 - 4)
+		local gap = s - prev - 1
+		local ro0, ra0, rn0 = off, acc, n
+		local d = bit32.extract(meta, 1, 5)
+		local bi = bit32.extract(meta, 6, 6)
+		local kb = bit32.extract(meta, 12, 2)
+		local k = bit32.extract(meta, 14, 2)
+		local bo = (s * RING + bi) * 32
+		local E = st - TT[bi + 1]
+		local x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 = GC(cf)
+		local cpx = math.clamp(math.round(x * 128), -1048576, 1048575)
+		buffer.writei32(S, so + 0, cpx)
+		local cpy = math.clamp(math.round(y * 128), -1048576, 1048575)
+		buffer.writei32(S, so + 4, cpy)
+		local cpz = math.clamp(math.round(z * 128), -1048576, 1048575)
+		buffer.writei32(S, so + 8, cpz)
+		local cvx = math.clamp(math.round(vx * 16), -8192, 8191)
+		buffer.writei32(S, so + 12, cvx)
+		local cvy = math.clamp(math.round(vy * 16), -8192, 8191)
+		buffer.writei32(S, so + 16, cvy)
+		local cvz = math.clamp(math.round(vz * 16), -8192, 8191)
+		buffer.writei32(S, so + 20, cvz)
+		local tr = r00 + r11 + r22
+		local qi, qa, qc, qd
+		if tr >= r00 and tr >= r11 and tr >= r22 then
+			local inv = 0.5 / math.sqrt(1 + tr)
+			qi, qa, qc, qd = 3, (r21 - r12) * inv, (r02 - r20) * inv, (r10 - r01) * inv
+		elseif r00 >= r11 and r00 >= r22 then
+			local inv = 0.5 / math.sqrt(1 + r00 - r11 - r22)
+			qi, qa, qc, qd = 0, (r01 + r10) * inv, (r02 + r20) * inv, (r21 - r12) * inv
+		elseif r11 >= r22 then
+			local inv = 0.5 / math.sqrt(1 + r11 - r00 - r22)
+			qi, qa, qc, qd = 1, (r01 + r10) * inv, (r12 + r21) * inv, (r02 - r20) * inv
+		else
+			local inv = 0.5 / math.sqrt(1 + r22 - r00 - r11)
+			qi, qa, qc, qd = 2, (r02 + r20) * inv, (r12 + r21) * inv, (r10 - r01) * inv
+		end
+		local ua = math.clamp(math.round((qa + 0.7071067811865475) * 723.3702371538382), 0, 1023)
+		local uc = math.clamp(math.round((qc + 0.7071067811865475) * 723.3702371538382), 0, 1023)
+		local ud = math.clamp(math.round((qd + 0.7071067811865475) * 723.3702371538382), 0, 1023)
+		local cq = qi * 1073741824 + ua + uc * 1024 + ud * 1048576
+		buffer.writeu32(S, so + 24, cq)
+		buffer.writeu32(S, so + 28, misc)
+		if meta == 0 then
+			continue
+		end
+		if d == 0 then
+			off, acc, n = Codec.writeFull(b, off, acc, n, gap, d0, S, so)
+		else
+			local pv, pn = 3, 2
+			if gap ~= 0 or d0 == 0 or d ~= d0 then
+				pv, pn = 0, 0
+				do
+					local m = gap + 1
+					local L = 31 - bit32.countlz(m)
+					local p = bit32.lshift(1, L)
+					if L < 16 then
+						local v = p + (m - p) * (p + p)
+						local nb = L + L + 1
+						acc = bit32.bor(acc, bit32.lshift(v, n))
+						n += nb
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(v, nb - n)
+						end
+					else
+						acc = bit32.bor(acc, bit32.lshift(p, n))
+						n += L + 1
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(p, L + 1 - n)
+						end
+						local lo = m - p
+						acc = bit32.bor(acc, bit32.lshift(lo, n))
+						n += L
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(lo, L - n)
+						end
+					end
+				end
+				if d0 > 0 and d == d0 then
+					acc = bit32.bor(acc, bit32.lshift(1, n))
+					n += 1
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(1, 1 - n)
+					end
+				else
+					if d0 > 0 then
+						acc = bit32.bor(acc, bit32.lshift(0, n))
+						n += 1
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(0, 1 - n)
+						end
+					end
+					do
+						local m = d + 1
+						local L = 31 - bit32.countlz(m)
+						local p = bit32.lshift(1, L)
+						if L < 16 then
+							local v = p + (m - p) * (p + p)
+							local nb = L + L + 1
+							acc = bit32.bor(acc, bit32.lshift(v, n))
+							n += nb
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(v, nb - n)
+							end
+						else
+							acc = bit32.bor(acc, bit32.lshift(p, n))
+							n += L + 1
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(p, L + 1 - n)
+							end
+							local lo = m - p
+							acc = bit32.bor(acc, bit32.lshift(lo, n))
+							n += L
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(lo, L - n)
+							end
+						end
+					end
+				end
+			end
+			local bpx = buffer.readi32(B, bo + 0)
+			local bpy = buffer.readi32(B, bo + 4)
+			local bpz = buffer.readi32(B, bo + 8)
+			local bvx = buffer.readi32(B, bo + 12)
+			local bvy = buffer.readi32(B, bo + 16)
+			local bvz = buffer.readi32(B, bo + 20)
+			if kb > 0 then
+				local sb = bit32.lshift(1, kb)
+				local hb = sb // 2
+				bpx = (bpx + hb) // sb * sb
+				bvx = (bvx + hb) // sb * sb
+				bpy = (bpy + hb) // sb * sb
+				bvy = (bvy + hb) // sb * sb
+				bpz = (bpz + hb) // sb * sb
+				bvz = (bvz + hb) // sb * sb
+			end
+			local EK = E * 8
+			local ppx = bpx + (bvx * EK + 50000) // 100000
+			local ppy = bpy + (bvy * EK + 50000) // 100000
+			local ppz = bpz + (bvz * EK + 50000) // 100000
+			local rpx, rpy, rpz, rvx, rvy, rvz
+			if k == 0 then
+				rpx = cpx - ppx
+				rpy = cpy - ppy
+				rpz = cpz - ppz
+				rvx = cvx - bvx
+				rvy = cvy - bvy
+				rvz = cvz - bvz
+			else
+				local step = bit32.lshift(1, k)
+				local half = step // 2
+				rpx = (cpx + half) // step - (ppx + half) // step
+				rpy = (cpy + half) // step - (ppy + half) // step
+				rpz = (cpz + half) // step - (ppz + half) // step
+				rvx = (cvx + half) // step - (bvx + half) // step
+				rvy = (cvy + half) // step - (bvy + half) // step
+				rvz = (cvz + half) // step - (bvz + half) // step
+			end
+			local bq = buffer.readu32(B, bo + 24)
+			local cm = misc
+			local pf = rpx ~= 0 or rpy ~= 0 or rpz ~= 0
+			local vf = rvx ~= 0 or rvy ~= 0 or rvz ~= 0
+			local rf = cq ~= bq
+			local mf = cm ~= buffer.readu32(B, bo + 28)
+			if k > 0 or pf or vf or rf or mf then
+				local h, hn
+				if k == 0 then
+					h = 1
+					hn = 2
+				else
+					h = 3 + (k - 1) * 4
+					hn = 4
+				end
+				if pf then h += bit32.lshift(1, hn) end
+				if vf then h += bit32.lshift(2, hn) end
+				if rf then h += bit32.lshift(4, hn) end
+				if mf then h += bit32.lshift(8, hn) end
+				h = pv + bit32.lshift(h, pn)
+				hn += 4 + pn
+				acc = bit32.bor(acc, bit32.lshift(h, n))
+				n += hn
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(h, hn - n)
+				end
+				if pf then
+					do
+						local z0 = bit32.bxor(bit32.lshift(rpx, 1), bit32.arshift(rpx, 31))
+						local z1 = bit32.bxor(bit32.lshift(rpy, 1), bit32.arshift(rpy, 31))
+						local z2 = bit32.bxor(bit32.lshift(rpz, 1), bit32.arshift(rpz, 31))
+						local m0, m1, m2 = math.min(z0, 1), math.min(z1, 1), math.min(z2, 1)
+						local W = 32 - bit32.countlz(bit32.bor(z0, z1, z2))
+						local c = W - 1
+						if W > 15 then
+							if W > 24 then error("Quanta: residual too large") end
+							W, c = 24, 15
+						end
+						local hv = m0 + m1 + m1 + m2 * 4 + c * 8
+						if W <= 8 then
+							local s1 = 7 + W * m0
+							local s2 = s1 + W * m1
+							local v = hv + bit32.lshift(z0, 7) + bit32.lshift(z1, s1) + bit32.lshift(z2, s2)
+							local nb = s2 + W * m2
+							acc = bit32.bor(acc, bit32.lshift(v, n))
+							n += nb
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(v, nb - n)
+							end
+						else
+							acc = bit32.bor(acc, bit32.lshift(hv, n))
+							n += 7
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(hv, 7 - n)
+							end
+							local n0 = W * m0
+							acc = bit32.bor(acc, bit32.lshift(z0, n))
+							n += n0
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(z0, n0 - n)
+							end
+							local n1 = W * m1
+							acc = bit32.bor(acc, bit32.lshift(z1, n))
+							n += n1
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(z1, n1 - n)
+							end
+							local n2 = W * m2
+							acc = bit32.bor(acc, bit32.lshift(z2, n))
+							n += n2
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(z2, n2 - n)
+							end
+						end
+					end
+				end
+				if vf then
+					do
+						local z0 = bit32.bxor(bit32.lshift(rvx, 1), bit32.arshift(rvx, 31))
+						local z1 = bit32.bxor(bit32.lshift(rvy, 1), bit32.arshift(rvy, 31))
+						local z2 = bit32.bxor(bit32.lshift(rvz, 1), bit32.arshift(rvz, 31))
+						local m0, m1, m2 = math.min(z0, 1), math.min(z1, 1), math.min(z2, 1)
+						local W = 32 - bit32.countlz(bit32.bor(z0, z1, z2))
+						local c = W - 1
+						if W > 15 then
+							if W > 24 then error("Quanta: residual too large") end
+							W, c = 24, 15
+						end
+						local hv = m0 + m1 + m1 + m2 * 4 + c * 8
+						if W <= 8 then
+							local s1 = 7 + W * m0
+							local s2 = s1 + W * m1
+							local v = hv + bit32.lshift(z0, 7) + bit32.lshift(z1, s1) + bit32.lshift(z2, s2)
+							local nb = s2 + W * m2
+							acc = bit32.bor(acc, bit32.lshift(v, n))
+							n += nb
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(v, nb - n)
+							end
+						else
+							acc = bit32.bor(acc, bit32.lshift(hv, n))
+							n += 7
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(hv, 7 - n)
+							end
+							local n0 = W * m0
+							acc = bit32.bor(acc, bit32.lshift(z0, n))
+							n += n0
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(z0, n0 - n)
+							end
+							local n1 = W * m1
+							acc = bit32.bor(acc, bit32.lshift(z1, n))
+							n += n1
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(z1, n1 - n)
+							end
+							local n2 = W * m2
+							acc = bit32.bor(acc, bit32.lshift(z2, n))
+							n += n2
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(z2, n2 - n)
+							end
+						end
+					end
+				end
+				if rf then
+					if qi == bit32.rshift(bq, 30) then
+						acc = bit32.bor(acc, bit32.lshift(1, n))
+						n += 1
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(1, 1 - n)
+						end
+						local da = ua - bit32.band(bq, 1023)
+						local dc = uc - bit32.extract(bq, 10, 10)
+						local dd = ud - bit32.extract(bq, 20, 10)
+						do
+							local z0 = bit32.bxor(bit32.lshift(da, 1), bit32.arshift(da, 31))
+							local z1 = bit32.bxor(bit32.lshift(dc, 1), bit32.arshift(dc, 31))
+							local z2 = bit32.bxor(bit32.lshift(dd, 1), bit32.arshift(dd, 31))
+							local m0, m1, m2 = math.min(z0, 1), math.min(z1, 1), math.min(z2, 1)
+							local W = 32 - bit32.countlz(bit32.bor(z0, z1, z2))
+							local c = W - 1
+							if W > 15 then
+								if W > 24 then error("Quanta: residual too large") end
+								W, c = 24, 15
+							end
+							local hv = m0 + m1 + m1 + m2 * 4 + c * 8
+							if W <= 8 then
+								local s1 = 7 + W * m0
+								local s2 = s1 + W * m1
+								local v = hv + bit32.lshift(z0, 7) + bit32.lshift(z1, s1) + bit32.lshift(z2, s2)
+								local nb = s2 + W * m2
+								acc = bit32.bor(acc, bit32.lshift(v, n))
+								n += nb
+								if n >= 32 then
+									buffer.writeu32(b, off, acc)
+									off += 4
+									n -= 32
+									acc = bit32.rshift(v, nb - n)
+								end
+							else
+								acc = bit32.bor(acc, bit32.lshift(hv, n))
+								n += 7
+								if n >= 32 then
+									buffer.writeu32(b, off, acc)
+									off += 4
+									n -= 32
+									acc = bit32.rshift(hv, 7 - n)
+								end
+								local n0 = W * m0
+								acc = bit32.bor(acc, bit32.lshift(z0, n))
+								n += n0
+								if n >= 32 then
+									buffer.writeu32(b, off, acc)
+									off += 4
+									n -= 32
+									acc = bit32.rshift(z0, n0 - n)
+								end
+								local n1 = W * m1
+								acc = bit32.bor(acc, bit32.lshift(z1, n))
+								n += n1
+								if n >= 32 then
+									buffer.writeu32(b, off, acc)
+									off += 4
+									n -= 32
+									acc = bit32.rshift(z1, n1 - n)
+								end
+								local n2 = W * m2
+								acc = bit32.bor(acc, bit32.lshift(z2, n))
+								n += n2
+								if n >= 32 then
+									buffer.writeu32(b, off, acc)
+									off += 4
+									n -= 32
+									acc = bit32.rshift(z2, n2 - n)
+								end
+							end
+						end
+					else
+						acc = bit32.bor(acc, bit32.lshift(0, n))
+						n += 1
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(0, 1 - n)
+						end
+						local lo = bit32.band(cq, 65535)
+						acc = bit32.bor(acc, bit32.lshift(lo, n))
+						n += 16
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(lo, 16 - n)
+						end
+						local hi = bit32.rshift(cq, 16)
+						acc = bit32.bor(acc, bit32.lshift(hi, n))
+						n += 16
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(hi, 16 - n)
+						end
+					end
+				end
+				if mf then
+					acc = bit32.bor(acc, bit32.lshift(cm, n))
+					n += MW
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(cm, MW - n)
+					end
+				end
+			else
+				local zn = pn + 1
+				acc = bit32.bor(acc, bit32.lshift(pv, n))
+				n += zn
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(pv, zn - n)
+				end
+			end
+		end
+		if off * 8 + n > lim then
+			off, acc, n = ro0, ra0, rn0
+			buffer.writeu16(SZ, i * 2 - 2, 0)
+		else
+			prev = s
+			count += 1
+			buffer.writeu16(SZ, i * 2 - 2, (off - ro0) * 8 + n - rn0)
+		end
+	end
+	return off, acc, n, count
+end
+
+function Codec.encodeTick0(b, off, acc, n, H, RING, ti, bi, E, NA, ACT, CFT, VT, io, MISC, MB, d0, budget, SZ)
+	local S, B = H, H
+	local prev = -1
+	local count = 0
+	local lim = budget * 8
+	local d = d0
+	for i = 1, NA do
+		local s = ACT[i]
+		local so = (s * RING + ti) * 32
+		local bo = (s * RING + bi) * 32
+		local cf = CFT[io + s]
+		local vo = (io + s) * 3
+		local vx, vy, vz = VT[vo - 2], VT[vo - 1], VT[vo]
+		local misc = MISC[s + 1]
+		local gap = s - prev - 1
+		local ro0, ra0, rn0 = off, acc, n
+		local k, kb = 0, 0
+		local x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 = GC(cf)
+		local cpx = math.clamp(math.round(x * 128), -1048576, 1048575)
+		buffer.writei32(S, so + 0, cpx)
+		local cpy = math.clamp(math.round(y * 128), -1048576, 1048575)
+		buffer.writei32(S, so + 4, cpy)
+		local cpz = math.clamp(math.round(z * 128), -1048576, 1048575)
+		buffer.writei32(S, so + 8, cpz)
+		local cvx = math.clamp(math.round(vx * 16), -8192, 8191)
+		buffer.writei32(S, so + 12, cvx)
+		local cvy = math.clamp(math.round(vy * 16), -8192, 8191)
+		buffer.writei32(S, so + 16, cvy)
+		local cvz = math.clamp(math.round(vz * 16), -8192, 8191)
+		buffer.writei32(S, so + 20, cvz)
+		local tr = r00 + r11 + r22
+		local qi, qa, qc, qd
+		if tr >= r00 and tr >= r11 and tr >= r22 then
+			local inv = 0.5 / math.sqrt(1 + tr)
+			qi, qa, qc, qd = 3, (r21 - r12) * inv, (r02 - r20) * inv, (r10 - r01) * inv
+		elseif r00 >= r11 and r00 >= r22 then
+			local inv = 0.5 / math.sqrt(1 + r00 - r11 - r22)
+			qi, qa, qc, qd = 0, (r01 + r10) * inv, (r02 + r20) * inv, (r21 - r12) * inv
+		elseif r11 >= r22 then
+			local inv = 0.5 / math.sqrt(1 + r11 - r00 - r22)
+			qi, qa, qc, qd = 1, (r01 + r10) * inv, (r12 + r21) * inv, (r02 - r20) * inv
+		else
+			local inv = 0.5 / math.sqrt(1 + r22 - r00 - r11)
+			qi, qa, qc, qd = 2, (r02 + r20) * inv, (r12 + r21) * inv, (r10 - r01) * inv
+		end
+		local ua = math.clamp(math.round((qa + 0.7071067811865475) * 723.3702371538382), 0, 1023)
+		local uc = math.clamp(math.round((qc + 0.7071067811865475) * 723.3702371538382), 0, 1023)
+		local ud = math.clamp(math.round((qd + 0.7071067811865475) * 723.3702371538382), 0, 1023)
+		local cq = qi * 1073741824 + ua + uc * 1024 + ud * 1048576
+		buffer.writeu32(S, so + 24, cq)
+		buffer.writeu32(S, so + 28, misc)
+		if buffer.readu32(MB, i * 4 - 4) == 0 then
+			continue
+		end
+		local pv, pn = 3, 2
+		if gap ~= 0 then
+			pv, pn = 0, 0
+			do
+				local m = gap + 1
+				local L = 31 - bit32.countlz(m)
+				local p = bit32.lshift(1, L)
+				if L < 16 then
+					local v = p + (m - p) * (p + p)
+					local nb = L + L + 1
+					acc = bit32.bor(acc, bit32.lshift(v, n))
+					n += nb
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(v, nb - n)
+					end
+				else
+					acc = bit32.bor(acc, bit32.lshift(p, n))
+					n += L + 1
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(p, L + 1 - n)
+					end
+					local lo = m - p
+					acc = bit32.bor(acc, bit32.lshift(lo, n))
+					n += L
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(lo, L - n)
+					end
+				end
+			end
+			if d0 > 0 and d == d0 then
+				acc = bit32.bor(acc, bit32.lshift(1, n))
+				n += 1
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(1, 1 - n)
+				end
+			else
+				if d0 > 0 then
+					acc = bit32.bor(acc, bit32.lshift(0, n))
+					n += 1
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(0, 1 - n)
+					end
+				end
+				do
+					local m = d + 1
+					local L = 31 - bit32.countlz(m)
+					local p = bit32.lshift(1, L)
+					if L < 16 then
+						local v = p + (m - p) * (p + p)
+						local nb = L + L + 1
+						acc = bit32.bor(acc, bit32.lshift(v, n))
+						n += nb
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(v, nb - n)
+						end
+					else
+						acc = bit32.bor(acc, bit32.lshift(p, n))
+						n += L + 1
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(p, L + 1 - n)
+						end
+						local lo = m - p
+						acc = bit32.bor(acc, bit32.lshift(lo, n))
+						n += L
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(lo, L - n)
+						end
+					end
+				end
+			end
+		end
+		local bpx = buffer.readi32(B, bo + 0)
+		local bpy = buffer.readi32(B, bo + 4)
+		local bpz = buffer.readi32(B, bo + 8)
+		local bvx = buffer.readi32(B, bo + 12)
+		local bvy = buffer.readi32(B, bo + 16)
+		local bvz = buffer.readi32(B, bo + 20)
+		if kb > 0 then
+			local sb = bit32.lshift(1, kb)
+			local hb = sb // 2
+			bpx = (bpx + hb) // sb * sb
+			bvx = (bvx + hb) // sb * sb
+			bpy = (bpy + hb) // sb * sb
+			bvy = (bvy + hb) // sb * sb
+			bpz = (bpz + hb) // sb * sb
+			bvz = (bvz + hb) // sb * sb
+		end
+		local EK = E * 8
+		local ppx = bpx + (bvx * EK + 50000) // 100000
+		local ppy = bpy + (bvy * EK + 50000) // 100000
+		local ppz = bpz + (bvz * EK + 50000) // 100000
+		local rpx, rpy, rpz, rvx, rvy, rvz
+		if k == 0 then
+			rpx = cpx - ppx
+			rpy = cpy - ppy
+			rpz = cpz - ppz
+			rvx = cvx - bvx
+			rvy = cvy - bvy
+			rvz = cvz - bvz
+		else
+			local step = bit32.lshift(1, k)
+			local half = step // 2
+			rpx = (cpx + half) // step - (ppx + half) // step
+			rpy = (cpy + half) // step - (ppy + half) // step
+			rpz = (cpz + half) // step - (ppz + half) // step
+			rvx = (cvx + half) // step - (bvx + half) // step
+			rvy = (cvy + half) // step - (bvy + half) // step
+			rvz = (cvz + half) // step - (bvz + half) // step
+		end
+		local bq = buffer.readu32(B, bo + 24)
+		local cm = misc
+		local pf = rpx ~= 0 or rpy ~= 0 or rpz ~= 0
+		local vf = rvx ~= 0 or rvy ~= 0 or rvz ~= 0
+		local rf = cq ~= bq
+		local mf = cm ~= buffer.readu32(B, bo + 28)
+		if k > 0 or pf or vf or rf or mf then
+			local h, hn
+			if k == 0 then
+				h = 1
+				hn = 2
+			else
+				h = 3 + (k - 1) * 4
+				hn = 4
+			end
+			if pf then h += bit32.lshift(1, hn) end
+			if vf then h += bit32.lshift(2, hn) end
+			if rf then h += bit32.lshift(4, hn) end
+			if mf then h += bit32.lshift(8, hn) end
+			h = pv + bit32.lshift(h, pn)
+			hn += 4 + pn
+			acc = bit32.bor(acc, bit32.lshift(h, n))
+			n += hn
+			if n >= 32 then
+				buffer.writeu32(b, off, acc)
+				off += 4
+				n -= 32
+				acc = bit32.rshift(h, hn - n)
+			end
+			if pf then
+				do
+					local z0 = bit32.bxor(bit32.lshift(rpx, 1), bit32.arshift(rpx, 31))
+					local z1 = bit32.bxor(bit32.lshift(rpy, 1), bit32.arshift(rpy, 31))
+					local z2 = bit32.bxor(bit32.lshift(rpz, 1), bit32.arshift(rpz, 31))
+					local m0, m1, m2 = math.min(z0, 1), math.min(z1, 1), math.min(z2, 1)
+					local W = 32 - bit32.countlz(bit32.bor(z0, z1, z2))
+					local c = W - 1
+					if W > 15 then
+						if W > 24 then error("Quanta: residual too large") end
+						W, c = 24, 15
+					end
+					local hv = m0 + m1 + m1 + m2 * 4 + c * 8
+					if W <= 8 then
+						local s1 = 7 + W * m0
+						local s2 = s1 + W * m1
+						local v = hv + bit32.lshift(z0, 7) + bit32.lshift(z1, s1) + bit32.lshift(z2, s2)
+						local nb = s2 + W * m2
+						acc = bit32.bor(acc, bit32.lshift(v, n))
+						n += nb
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(v, nb - n)
+						end
+					else
+						acc = bit32.bor(acc, bit32.lshift(hv, n))
+						n += 7
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(hv, 7 - n)
+						end
+						local n0 = W * m0
+						acc = bit32.bor(acc, bit32.lshift(z0, n))
+						n += n0
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(z0, n0 - n)
+						end
+						local n1 = W * m1
+						acc = bit32.bor(acc, bit32.lshift(z1, n))
+						n += n1
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(z1, n1 - n)
+						end
+						local n2 = W * m2
+						acc = bit32.bor(acc, bit32.lshift(z2, n))
+						n += n2
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(z2, n2 - n)
+						end
+					end
+				end
+			end
+			if vf then
+				do
+					local z0 = bit32.bxor(bit32.lshift(rvx, 1), bit32.arshift(rvx, 31))
+					local z1 = bit32.bxor(bit32.lshift(rvy, 1), bit32.arshift(rvy, 31))
+					local z2 = bit32.bxor(bit32.lshift(rvz, 1), bit32.arshift(rvz, 31))
+					local m0, m1, m2 = math.min(z0, 1), math.min(z1, 1), math.min(z2, 1)
+					local W = 32 - bit32.countlz(bit32.bor(z0, z1, z2))
+					local c = W - 1
+					if W > 15 then
+						if W > 24 then error("Quanta: residual too large") end
+						W, c = 24, 15
+					end
+					local hv = m0 + m1 + m1 + m2 * 4 + c * 8
+					if W <= 8 then
+						local s1 = 7 + W * m0
+						local s2 = s1 + W * m1
+						local v = hv + bit32.lshift(z0, 7) + bit32.lshift(z1, s1) + bit32.lshift(z2, s2)
+						local nb = s2 + W * m2
+						acc = bit32.bor(acc, bit32.lshift(v, n))
+						n += nb
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(v, nb - n)
+						end
+					else
+						acc = bit32.bor(acc, bit32.lshift(hv, n))
+						n += 7
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(hv, 7 - n)
+						end
+						local n0 = W * m0
+						acc = bit32.bor(acc, bit32.lshift(z0, n))
+						n += n0
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(z0, n0 - n)
+						end
+						local n1 = W * m1
+						acc = bit32.bor(acc, bit32.lshift(z1, n))
+						n += n1
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(z1, n1 - n)
+						end
+						local n2 = W * m2
+						acc = bit32.bor(acc, bit32.lshift(z2, n))
+						n += n2
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(z2, n2 - n)
+						end
+					end
+				end
+			end
+			if rf then
+				if qi == bit32.rshift(bq, 30) then
+					acc = bit32.bor(acc, bit32.lshift(1, n))
+					n += 1
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(1, 1 - n)
+					end
+					local da = ua - bit32.band(bq, 1023)
+					local dc = uc - bit32.extract(bq, 10, 10)
+					local dd = ud - bit32.extract(bq, 20, 10)
+					do
+						local z0 = bit32.bxor(bit32.lshift(da, 1), bit32.arshift(da, 31))
+						local z1 = bit32.bxor(bit32.lshift(dc, 1), bit32.arshift(dc, 31))
+						local z2 = bit32.bxor(bit32.lshift(dd, 1), bit32.arshift(dd, 31))
+						local m0, m1, m2 = math.min(z0, 1), math.min(z1, 1), math.min(z2, 1)
+						local W = 32 - bit32.countlz(bit32.bor(z0, z1, z2))
+						local c = W - 1
+						if W > 15 then
+							if W > 24 then error("Quanta: residual too large") end
+							W, c = 24, 15
+						end
+						local hv = m0 + m1 + m1 + m2 * 4 + c * 8
+						if W <= 8 then
+							local s1 = 7 + W * m0
+							local s2 = s1 + W * m1
+							local v = hv + bit32.lshift(z0, 7) + bit32.lshift(z1, s1) + bit32.lshift(z2, s2)
+							local nb = s2 + W * m2
+							acc = bit32.bor(acc, bit32.lshift(v, n))
+							n += nb
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(v, nb - n)
+							end
+						else
+							acc = bit32.bor(acc, bit32.lshift(hv, n))
+							n += 7
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(hv, 7 - n)
+							end
+							local n0 = W * m0
+							acc = bit32.bor(acc, bit32.lshift(z0, n))
+							n += n0
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(z0, n0 - n)
+							end
+							local n1 = W * m1
+							acc = bit32.bor(acc, bit32.lshift(z1, n))
+							n += n1
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(z1, n1 - n)
+							end
+							local n2 = W * m2
+							acc = bit32.bor(acc, bit32.lshift(z2, n))
+							n += n2
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(z2, n2 - n)
+							end
+						end
+					end
+				else
+					acc = bit32.bor(acc, bit32.lshift(0, n))
+					n += 1
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(0, 1 - n)
+					end
+					local lo = bit32.band(cq, 65535)
+					acc = bit32.bor(acc, bit32.lshift(lo, n))
+					n += 16
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(lo, 16 - n)
+					end
+					local hi = bit32.rshift(cq, 16)
+					acc = bit32.bor(acc, bit32.lshift(hi, n))
+					n += 16
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(hi, 16 - n)
+					end
+				end
+			end
+			if mf then
+				acc = bit32.bor(acc, bit32.lshift(cm, n))
+				n += MW
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(cm, MW - n)
+				end
+			end
+		else
+			local zn = pn + 1
+			acc = bit32.bor(acc, bit32.lshift(pv, n))
+			n += zn
+			if n >= 32 then
+				buffer.writeu32(b, off, acc)
+				off += 4
+				n -= 32
+				acc = bit32.rshift(pv, zn - n)
+			end
+		end
+		if off * 8 + n > lim then
+			off, acc, n = ro0, ra0, rn0
+			buffer.writeu16(SZ, i * 2 - 2, 0)
+		else
+			prev = s
+			count += 1
+			buffer.writeu16(SZ, i * 2 - 2, (off - ro0) * 8 + n - rn0)
+		end
+	end
+	return off, acc, n, count
+end
+
+function Codec.encodeRows(b, off, acc, n, H, RING, ti, bi, E, NA, ACT, d0, budget, SZ)
+	local S, B = H, H
+	local prev = -1
+	local count = 0
+	local lim = budget * 8
+	local d = d0
+	local k, kb = 0, 0
+	for i = 1, NA do
+		local s = ACT[i]
+		local so = (s * RING + ti) * 32
+		local bo = (s * RING + bi) * 32
+		local gap = s - prev - 1
+		local ro0, ra0, rn0 = off, acc, n
+		local pv, pn = 3, 2
+		if gap ~= 0 then
+			pv, pn = 0, 0
+			do
+				local m = gap + 1
+				local L = 31 - bit32.countlz(m)
+				local p = bit32.lshift(1, L)
+				if L < 16 then
+					local v = p + (m - p) * (p + p)
+					local nb = L + L + 1
+					acc = bit32.bor(acc, bit32.lshift(v, n))
+					n += nb
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(v, nb - n)
+					end
+				else
+					acc = bit32.bor(acc, bit32.lshift(p, n))
+					n += L + 1
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(p, L + 1 - n)
+					end
+					local lo = m - p
+					acc = bit32.bor(acc, bit32.lshift(lo, n))
+					n += L
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(lo, L - n)
+					end
+				end
+			end
+			if d0 > 0 and d == d0 then
+				acc = bit32.bor(acc, bit32.lshift(1, n))
+				n += 1
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(1, 1 - n)
+				end
+			else
+				if d0 > 0 then
+					acc = bit32.bor(acc, bit32.lshift(0, n))
+					n += 1
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(0, 1 - n)
+					end
+				end
+				do
+					local m = d + 1
+					local L = 31 - bit32.countlz(m)
+					local p = bit32.lshift(1, L)
+					if L < 16 then
+						local v = p + (m - p) * (p + p)
+						local nb = L + L + 1
+						acc = bit32.bor(acc, bit32.lshift(v, n))
+						n += nb
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(v, nb - n)
+						end
+					else
+						acc = bit32.bor(acc, bit32.lshift(p, n))
+						n += L + 1
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(p, L + 1 - n)
+						end
+						local lo = m - p
+						acc = bit32.bor(acc, bit32.lshift(lo, n))
+						n += L
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(lo, L - n)
+						end
+					end
+				end
+			end
+		end
+		local bpx = buffer.readi32(B, bo + 0)
+		local bpy = buffer.readi32(B, bo + 4)
+		local bpz = buffer.readi32(B, bo + 8)
+		local bvx = buffer.readi32(B, bo + 12)
+		local bvy = buffer.readi32(B, bo + 16)
+		local bvz = buffer.readi32(B, bo + 20)
+		if kb > 0 then
+			local sb = bit32.lshift(1, kb)
+			local hb = sb // 2
+			bpx = (bpx + hb) // sb * sb
+			bvx = (bvx + hb) // sb * sb
+			bpy = (bpy + hb) // sb * sb
+			bvy = (bvy + hb) // sb * sb
+			bpz = (bpz + hb) // sb * sb
+			bvz = (bvz + hb) // sb * sb
+		end
+		local EK = E * 8
+		local ppx = bpx + (bvx * EK + 50000) // 100000
+		local ppy = bpy + (bvy * EK + 50000) // 100000
+		local ppz = bpz + (bvz * EK + 50000) // 100000
+		local rpx, rpy, rpz, rvx, rvy, rvz
+		if k == 0 then
+			rpx = buffer.readi32(S, so + 0) - ppx
+			rpy = buffer.readi32(S, so + 4) - ppy
+			rpz = buffer.readi32(S, so + 8) - ppz
+			rvx = buffer.readi32(S, so + 12) - bvx
+			rvy = buffer.readi32(S, so + 16) - bvy
+			rvz = buffer.readi32(S, so + 20) - bvz
+		else
+			local step = bit32.lshift(1, k)
+			local half = step // 2
+			rpx = (buffer.readi32(S, so + 0) + half) // step - (ppx + half) // step
+			rpy = (buffer.readi32(S, so + 4) + half) // step - (ppy + half) // step
+			rpz = (buffer.readi32(S, so + 8) + half) // step - (ppz + half) // step
+			rvx = (buffer.readi32(S, so + 12) + half) // step - (bvx + half) // step
+			rvy = (buffer.readi32(S, so + 16) + half) // step - (bvy + half) // step
+			rvz = (buffer.readi32(S, so + 20) + half) // step - (bvz + half) // step
+		end
+		local cq = buffer.readu32(S, so + 24)
+		local bq = buffer.readu32(B, bo + 24)
+		local cm = buffer.readu32(S, so + 28)
+		local pf = rpx ~= 0 or rpy ~= 0 or rpz ~= 0
+		local vf = rvx ~= 0 or rvy ~= 0 or rvz ~= 0
+		local rf = cq ~= bq
+		local mf = cm ~= buffer.readu32(B, bo + 28)
+		if k > 0 or pf or vf or rf or mf then
+			local h, hn
+			if k == 0 then
+				h = 1
+				hn = 2
+			else
+				h = 3 + (k - 1) * 4
+				hn = 4
+			end
+			if pf then h += bit32.lshift(1, hn) end
+			if vf then h += bit32.lshift(2, hn) end
+			if rf then h += bit32.lshift(4, hn) end
+			if mf then h += bit32.lshift(8, hn) end
+			h = pv + bit32.lshift(h, pn)
+			hn += 4 + pn
+			acc = bit32.bor(acc, bit32.lshift(h, n))
+			n += hn
+			if n >= 32 then
+				buffer.writeu32(b, off, acc)
+				off += 4
+				n -= 32
+				acc = bit32.rshift(h, hn - n)
+			end
+			if pf then
+				do
+					local z0 = bit32.bxor(bit32.lshift(rpx, 1), bit32.arshift(rpx, 31))
+					local z1 = bit32.bxor(bit32.lshift(rpy, 1), bit32.arshift(rpy, 31))
+					local z2 = bit32.bxor(bit32.lshift(rpz, 1), bit32.arshift(rpz, 31))
+					local m0, m1, m2 = math.min(z0, 1), math.min(z1, 1), math.min(z2, 1)
+					local W = 32 - bit32.countlz(bit32.bor(z0, z1, z2))
+					local c = W - 1
+					if W > 15 then
+						if W > 24 then error("Quanta: residual too large") end
+						W, c = 24, 15
+					end
+					local hv = m0 + m1 + m1 + m2 * 4 + c * 8
+					if W <= 8 then
+						local s1 = 7 + W * m0
+						local s2 = s1 + W * m1
+						local v = hv + bit32.lshift(z0, 7) + bit32.lshift(z1, s1) + bit32.lshift(z2, s2)
+						local nb = s2 + W * m2
+						acc = bit32.bor(acc, bit32.lshift(v, n))
+						n += nb
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(v, nb - n)
+						end
+					else
+						acc = bit32.bor(acc, bit32.lshift(hv, n))
+						n += 7
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(hv, 7 - n)
+						end
+						local n0 = W * m0
+						acc = bit32.bor(acc, bit32.lshift(z0, n))
+						n += n0
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(z0, n0 - n)
+						end
+						local n1 = W * m1
+						acc = bit32.bor(acc, bit32.lshift(z1, n))
+						n += n1
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(z1, n1 - n)
+						end
+						local n2 = W * m2
+						acc = bit32.bor(acc, bit32.lshift(z2, n))
+						n += n2
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(z2, n2 - n)
+						end
+					end
+				end
+			end
+			if vf then
+				do
+					local z0 = bit32.bxor(bit32.lshift(rvx, 1), bit32.arshift(rvx, 31))
+					local z1 = bit32.bxor(bit32.lshift(rvy, 1), bit32.arshift(rvy, 31))
+					local z2 = bit32.bxor(bit32.lshift(rvz, 1), bit32.arshift(rvz, 31))
+					local m0, m1, m2 = math.min(z0, 1), math.min(z1, 1), math.min(z2, 1)
+					local W = 32 - bit32.countlz(bit32.bor(z0, z1, z2))
+					local c = W - 1
+					if W > 15 then
+						if W > 24 then error("Quanta: residual too large") end
+						W, c = 24, 15
+					end
+					local hv = m0 + m1 + m1 + m2 * 4 + c * 8
+					if W <= 8 then
+						local s1 = 7 + W * m0
+						local s2 = s1 + W * m1
+						local v = hv + bit32.lshift(z0, 7) + bit32.lshift(z1, s1) + bit32.lshift(z2, s2)
+						local nb = s2 + W * m2
+						acc = bit32.bor(acc, bit32.lshift(v, n))
+						n += nb
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(v, nb - n)
+						end
+					else
+						acc = bit32.bor(acc, bit32.lshift(hv, n))
+						n += 7
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(hv, 7 - n)
+						end
+						local n0 = W * m0
+						acc = bit32.bor(acc, bit32.lshift(z0, n))
+						n += n0
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(z0, n0 - n)
+						end
+						local n1 = W * m1
+						acc = bit32.bor(acc, bit32.lshift(z1, n))
+						n += n1
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(z1, n1 - n)
+						end
+						local n2 = W * m2
+						acc = bit32.bor(acc, bit32.lshift(z2, n))
+						n += n2
+						if n >= 32 then
+							buffer.writeu32(b, off, acc)
+							off += 4
+							n -= 32
+							acc = bit32.rshift(z2, n2 - n)
+						end
+					end
+				end
+			end
+			if rf then
+				if bit32.rshift(cq, 30) == bit32.rshift(bq, 30) then
+					acc = bit32.bor(acc, bit32.lshift(1, n))
+					n += 1
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(1, 1 - n)
+					end
+					local da = bit32.band(cq, 1023) - bit32.band(bq, 1023)
+					local dc = bit32.extract(cq, 10, 10) - bit32.extract(bq, 10, 10)
+					local dd = bit32.extract(cq, 20, 10) - bit32.extract(bq, 20, 10)
+					do
+						local z0 = bit32.bxor(bit32.lshift(da, 1), bit32.arshift(da, 31))
+						local z1 = bit32.bxor(bit32.lshift(dc, 1), bit32.arshift(dc, 31))
+						local z2 = bit32.bxor(bit32.lshift(dd, 1), bit32.arshift(dd, 31))
+						local m0, m1, m2 = math.min(z0, 1), math.min(z1, 1), math.min(z2, 1)
+						local W = 32 - bit32.countlz(bit32.bor(z0, z1, z2))
+						local c = W - 1
+						if W > 15 then
+							if W > 24 then error("Quanta: residual too large") end
+							W, c = 24, 15
+						end
+						local hv = m0 + m1 + m1 + m2 * 4 + c * 8
+						if W <= 8 then
+							local s1 = 7 + W * m0
+							local s2 = s1 + W * m1
+							local v = hv + bit32.lshift(z0, 7) + bit32.lshift(z1, s1) + bit32.lshift(z2, s2)
+							local nb = s2 + W * m2
+							acc = bit32.bor(acc, bit32.lshift(v, n))
+							n += nb
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(v, nb - n)
+							end
+						else
+							acc = bit32.bor(acc, bit32.lshift(hv, n))
+							n += 7
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(hv, 7 - n)
+							end
+							local n0 = W * m0
+							acc = bit32.bor(acc, bit32.lshift(z0, n))
+							n += n0
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(z0, n0 - n)
+							end
+							local n1 = W * m1
+							acc = bit32.bor(acc, bit32.lshift(z1, n))
+							n += n1
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(z1, n1 - n)
+							end
+							local n2 = W * m2
+							acc = bit32.bor(acc, bit32.lshift(z2, n))
+							n += n2
+							if n >= 32 then
+								buffer.writeu32(b, off, acc)
+								off += 4
+								n -= 32
+								acc = bit32.rshift(z2, n2 - n)
+							end
+						end
+					end
+				else
+					acc = bit32.bor(acc, bit32.lshift(0, n))
+					n += 1
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(0, 1 - n)
+					end
+					local lo = bit32.band(cq, 65535)
+					acc = bit32.bor(acc, bit32.lshift(lo, n))
+					n += 16
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(lo, 16 - n)
+					end
+					local hi = bit32.rshift(cq, 16)
+					acc = bit32.bor(acc, bit32.lshift(hi, n))
+					n += 16
+					if n >= 32 then
+						buffer.writeu32(b, off, acc)
+						off += 4
+						n -= 32
+						acc = bit32.rshift(hi, 16 - n)
+					end
+				end
+			end
+			if mf then
+				acc = bit32.bor(acc, bit32.lshift(cm, n))
+				n += MW
+				if n >= 32 then
+					buffer.writeu32(b, off, acc)
+					off += 4
+					n -= 32
+					acc = bit32.rshift(cm, MW - n)
+				end
+			end
+		else
+			local zn = pn + 1
+			acc = bit32.bor(acc, bit32.lshift(pv, n))
+			n += zn
+			if n >= 32 then
+				buffer.writeu32(b, off, acc)
+				off += 4
+				n -= 32
+				acc = bit32.rshift(pv, zn - n)
+			end
+		end
+		if off * 8 + n > lim then
+			off, acc, n = ro0, ra0, rn0
+			buffer.writeu16(SZ, i * 2 - 2, 0)
+		else
+			prev = s
+			count += 1
+			buffer.writeu16(SZ, i * 2 - 2, (off - ro0) * 8 + n - rn0)
+		end
+	end
+	return off, acc, n, count
+end
+
+function Codec.readHead(b, pos, d0)
+	local gap = 0
+	do
+		local w = bit32.rshift(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7))
+		if bit32.btest(w, 1) then
+			gap = 0
+			pos += 1
+		else
+			local L = bit32.countrz(w)
+			local p = bit32.lshift(1, L)
+			if L <= 12 then
+				gap = p + bit32.band(bit32.rshift(w, L + 1), p - 1) - 1
+				pos += L + L + 1
+			else
+				pos += L + 1
+				gap = p + bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), L) - 1
+				pos += L
+			end
+		end
+	end
+	local d = 0
+	if d0 > 0 then
+		local f = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), 1)
+		pos += 1
+		if f == 1 then
+			d = d0
+			return pos, gap, d
+		end
+	end
+	do
+		local w = bit32.rshift(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7))
+		if bit32.btest(w, 1) then
+			d = 0
+			pos += 1
+		else
+			local L = bit32.countrz(w)
+			local p = bit32.lshift(1, L)
+			if L <= 12 then
+				d = p + bit32.band(bit32.rshift(w, L + 1), p - 1) - 1
+				pos += L + L + 1
+			else
+				pos += L + 1
+				d = p + bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), L) - 1
+				pos += L
+			end
+		end
+	end
+	return pos, gap, d
+end
+
+function Codec.readFull(b, pos, R, ro)
+	local p0 = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), 21)
+	pos += 21
+	buffer.writei32(R, ro + 0, p0 - 1048576)
+	local p1 = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), 21)
+	pos += 21
+	buffer.writei32(R, ro + 4, p1 - 1048576)
+	local p2 = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), 21)
+	pos += 21
+	buffer.writei32(R, ro + 8, p2 - 1048576)
+	local v0 = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), 14)
+	pos += 14
+	buffer.writei32(R, ro + 12, v0 - 8192)
+	local v1 = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), 14)
+	pos += 14
+	buffer.writei32(R, ro + 16, v1 - 8192)
+	local v2 = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), 14)
+	pos += 14
+	buffer.writei32(R, ro + 20, v2 - 8192)
+	local lo = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), 16)
+	pos += 16
+	local hi = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), 16)
+	pos += 16
+	buffer.writeu32(R, ro + 24, lo + hi * 65536)
+	local m
+	if MW <= 24 then
+		m = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), MW)
+	else
+		local p2 = pos + 16
+		m = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), 16) + bit32.extract(buffer.readu32(b, bit32.rshift(p2, 3)), bit32.band(p2, 7), MW - 16) * 65536
+	end
+	pos += MW
+	buffer.writeu32(R, ro + 28, m)
+	return pos
+end
+
+function Codec.readDelta(b, pos, B, bo, E, R, ro)
+	local bvx = buffer.readi32(B, bo + 12)
+	local bvy = buffer.readi32(B, bo + 16)
+	local bvz = buffer.readi32(B, bo + 20)
+	local EK = E * 8
+	local ppx = buffer.readi32(B, bo + 0) + (bvx * EK + 50000) // 100000
+	local ppy = buffer.readi32(B, bo + 4) + (bvy * EK + 50000) // 100000
+	local ppz = buffer.readi32(B, bo + 8) + (bvz * EK + 50000) // 100000
+	local cq = buffer.readu32(B, bo + 24)
+	local cm = buffer.readu32(B, bo + 28)
+	local w = bit32.rshift(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7))
+	if not bit32.btest(w, 1) then
+		pos += 1
+		buffer.writei32(R, ro + 0, ppx)
+		buffer.writei32(R, ro + 4, ppy)
+		buffer.writei32(R, ro + 8, ppz)
+		buffer.writei32(R, ro + 12, bvx)
+		buffer.writei32(R, ro + 16, bvy)
+		buffer.writei32(R, ro + 20, bvz)
+		buffer.writeu32(R, ro + 24, cq)
+		buffer.writeu32(R, ro + 28, cm)
+		return pos
+	end
+	local step, fl
+	if not bit32.btest(w, 2) then
+		step = 1
+		fl = bit32.extract(w, 2, 4)
+		pos += 6
+	else
+		step = bit32.lshift(1, bit32.extract(w, 2, 2) + 1)
+		fl = bit32.extract(w, 4, 4)
+		pos += 8
+	end
+	if step > 1 then
+		local half = step // 2
+		ppx = (ppx + half) // step * step
+		bvx = (bvx + half) // step * step
+		ppy = (ppy + half) // step * step
+		bvy = (bvy + half) // step * step
+		ppz = (ppz + half) // step * step
+		bvz = (bvz + half) // step * step
+	end
+	if bit32.btest(fl, 1) then
+		local rx, ry, rz
+		do
+			local w = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), 7)
+			local c = bit32.rshift(w, 3)
+			local W = if c == 15 then 24 else c + 1
+			pos += 7
+			local m0 = bit32.extract(w, 0, 1)
+			local z0 = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), W) * m0
+			pos += W * m0
+			local h0 = bit32.rshift(z0, 1)
+			rx = h0 - bit32.band(z0, 1) * (h0 + h0 + 1)
+			local m1 = bit32.extract(w, 1, 1)
+			local z1 = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), W) * m1
+			pos += W * m1
+			local h1 = bit32.rshift(z1, 1)
+			ry = h1 - bit32.band(z1, 1) * (h1 + h1 + 1)
+			local m2 = bit32.extract(w, 2, 1)
+			local z2 = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), W) * m2
+			pos += W * m2
+			local h2 = bit32.rshift(z2, 1)
+			rz = h2 - bit32.band(z2, 1) * (h2 + h2 + 1)
+		end
+		ppx += rx * step
+		ppy += ry * step
+		ppz += rz * step
+	end
+	if bit32.btest(fl, 2) then
+		local rx, ry, rz
+		do
+			local w = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), 7)
+			local c = bit32.rshift(w, 3)
+			local W = if c == 15 then 24 else c + 1
+			pos += 7
+			local m0 = bit32.extract(w, 0, 1)
+			local z0 = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), W) * m0
+			pos += W * m0
+			local h0 = bit32.rshift(z0, 1)
+			rx = h0 - bit32.band(z0, 1) * (h0 + h0 + 1)
+			local m1 = bit32.extract(w, 1, 1)
+			local z1 = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), W) * m1
+			pos += W * m1
+			local h1 = bit32.rshift(z1, 1)
+			ry = h1 - bit32.band(z1, 1) * (h1 + h1 + 1)
+			local m2 = bit32.extract(w, 2, 1)
+			local z2 = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), W) * m2
+			pos += W * m2
+			local h2 = bit32.rshift(z2, 1)
+			rz = h2 - bit32.band(z2, 1) * (h2 + h2 + 1)
+		end
+		bvx += rx * step
+		bvy += ry * step
+		bvz += rz * step
+	end
+	if bit32.btest(fl, 4) then
+		local same = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), 1)
+		pos += 1
+		if same == 1 then
+			local da, dc, dd
+			do
+				local w = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), 7)
+				local c = bit32.rshift(w, 3)
+				local W = if c == 15 then 24 else c + 1
+				pos += 7
+				local m0 = bit32.extract(w, 0, 1)
+				local z0 = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), W) * m0
+				pos += W * m0
+				local h0 = bit32.rshift(z0, 1)
+				da = h0 - bit32.band(z0, 1) * (h0 + h0 + 1)
+				local m1 = bit32.extract(w, 1, 1)
+				local z1 = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), W) * m1
+				pos += W * m1
+				local h1 = bit32.rshift(z1, 1)
+				dc = h1 - bit32.band(z1, 1) * (h1 + h1 + 1)
+				local m2 = bit32.extract(w, 2, 1)
+				local z2 = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), W) * m2
+				pos += W * m2
+				local h2 = bit32.rshift(z2, 1)
+				dd = h2 - bit32.band(z2, 1) * (h2 + h2 + 1)
+			end
+			cq = bit32.band(cq, 3221225472) + bit32.band(cq, 1023) + da + (bit32.extract(cq, 10, 10) + dc) * 1024 + (bit32.extract(cq, 20, 10) + dd) * 1048576
+		else
+			local lo = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), 16)
+			pos += 16
+			local hi = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), 16)
+			pos += 16
+			cq = lo + hi * 65536
+		end
+	end
+	if fl >= 8 then
+		if MW <= 24 then
+			cm = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), MW)
+		else
+			local p2 = pos + 16
+			cm = bit32.extract(buffer.readu32(b, bit32.rshift(pos, 3)), bit32.band(pos, 7), 16) + bit32.extract(buffer.readu32(b, bit32.rshift(p2, 3)), bit32.band(p2, 7), MW - 16) * 65536
+		end
+		pos += MW
+	end
+	buffer.writei32(R, ro + 0, ppx)
+	buffer.writei32(R, ro + 4, ppy)
+	buffer.writei32(R, ro + 8, ppz)
+	buffer.writei32(R, ro + 12, bvx)
+	buffer.writei32(R, ro + 16, bvy)
+	buffer.writei32(R, ro + 20, bvz)
+	buffer.writeu32(R, ro + 24, cq)
+	buffer.writeu32(R, ro + 28, cm)
+	return pos
+end
+
+return Codec
+]])
+writeScript(quantaPkg, "ModuleScript", "Debug", [[--!strict
+local PlayerService = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Entities = require(script.Parent.Entities)
+local Players = require(script.Parent.Players)
+
+local IS_SERVER = RunService:IsServer()
+local IS_STUDIO = RunService:IsStudio()
+local DBG = "Quanta_Dbg"
+local FOLDER = "QuantaRemotes"
+local HIST = 120
+local PERIOD = 0.25
+local POLL = 0.5
+local MAX_ROWS = 64
+local TU = 100000
+local STAMP_TICK = 1048576
+
+local Debug = {}
+
+local function noop() end
+
+local served: (() -> ())? = nil
+local panel: (() -> ())? = nil
+local irisManual = false
+
+local function ownerName(e: any): string
+	if not e then
+		return ""
+	end
+	if e.owner then
+		return e.owner.Name
+	end
+	return "server"
+end
+
+local function serverInfo(impl: any, opts: any): { [string]: any }
+	local st = impl.stats
+	local cfg = impl.cfg
+	local now = impl.serverTime()
+	local T = impl.tick()
+	local wantPos = type(opts) == "table" and opts.positions == true
+	local rows = {}
+	local used = 0
+	for slot = 0, (cfg.slots or 128) - 1 do
+		local key = impl.keyOf(slot)
+		if key ~= nil then
+			used += 1
+			if #rows < MAX_ROWS then
+				local e = Entities.fromSlot(slot)
+				local own = e and Players.OWN[e]
+				local px, py, pz
+				if wantPos then
+					px, py, pz = impl.GetAtTimeSlot(slot, now - 1 / cfg.rate)
+				end
+				table.insert(rows, {
+					slot = slot,
+					id = if e then e.id else nil,
+					kind = if e then e.type else tostring(key),
+					owner = if e then ownerName(e) else "server",
+					paused = if e then e.paused else false,
+					hist = if e then Entities.historySize(e) else -1,
+					age = if own and own.has then math.round(own.age * 1000) else -1,
+					x = px,
+					y = py,
+					z = pz,
+				})
+			end
+		end
+	end
+	local clients = {}
+	if impl.clientInfo then
+		for _, c in impl.clientInfo() do
+			table.insert(clients, {
+				name = if typeof(c.player) == "Instance" then c.player.Name else tostring(c.player),
+				userId = if typeof(c.player) == "Instance" then (c.player :: Player).UserId else 0,
+				lastAck = c.lastAck,
+				lag = if c.lastAck >= 0 then T - c.lastAck else -1,
+				seq = c.seq,
+				bytes = c.bytes,
+			})
+		end
+	end
+	return {
+		t = now,
+		tick = T,
+		rate = cfg.rate,
+		slots = cfg.slots,
+		used = used,
+		entities = #Entities.all(),
+		cpu = st.cpu,
+		ticks = st.ticks,
+		records = st.records,
+		keyframes = st.keyframes,
+		deferred = st.deferred,
+		upBytes = st.upBytes,
+		upPackets = st.upPackets,
+		upRejected = st.upRejected,
+		upStale = st.upStale,
+		upJunk = st.upJunk,
+		rows = rows,
+		clients = clients,
+	}
+end
+
+function Debug.serve(impl: any): () -> ()
+	if not IS_SERVER or not IS_STUDIO then
+		return noop
+	end
+	if served then
+		return served
+	end
+	local folder = ReplicatedStorage:FindFirstChild(FOLDER)
+	if not folder then
+		local f = Instance.new("Folder")
+		f.Name = FOLDER
+		f.Parent = ReplicatedStorage
+		folder = f
+	end
+	if (folder :: Instance):FindFirstChild(DBG) then
+		return noop
+	end
+	local remote = Instance.new("RemoteFunction")
+	remote.Name = DBG
+	remote.Parent = folder
+	local viewers: { [Player]: boolean } = {}
+	local ownStats = false
+	local function setStats(on: boolean)
+		if impl.setStats then
+			impl.setStats(on)
+		end
+	end
+	remote.OnServerInvoke = function(player: Player, cmd: any, opts: any): any
+		if cmd == "close" then
+			viewers[player] = nil
+			if ownStats and next(viewers) == nil then
+				ownStats = false
+				setStats(false)
+			end
+			return nil
+		end
+		viewers[player] = true
+		if not ownStats and impl.cfg.stats ~= true then
+			ownStats = true
+			setStats(true)
+		end
+		return serverInfo(impl, opts)
+	end
+	local leave = PlayerService.PlayerRemoving:Connect(function(p: Player)
+		viewers[p] = nil
+	end)
+	local done = false
+	local function stop()
+		if done then
+			return
+		end
+		done = true
+		served = nil
+		leave:Disconnect()
+		if ownStats then
+			ownStats = false
+			setStats(false)
+		end
+		remote.OnServerInvoke = nil
+		remote:Destroy()
+	end
+	served = stop
+	return stop
+end
+
+local function fmt(n: number?, d: number?): string
+	if n == nil or n ~= n then
+		return "-"
+	end
+	return string.format("%." .. tostring(d or 1) .. "f", n)
+end
+
+local function push(list: { number }, v: number)
+	if #list >= HIST then
+		table.remove(list, 1)
+	end
+	table.insert(list, v)
+end
+
+local function findIris(arg: any): any
+	if type(arg) == "table" and type(arg.Init) == "function" then
+		return arg
+	end
+	local pk = ReplicatedStorage:FindFirstChild("Packages")
+	local m = (pk and pk:FindFirstChild("Iris")) or ReplicatedStorage:FindFirstChild("Iris")
+	if m and m:IsA("ModuleScript") then
+		return (require :: any)(m)
+	end
+	warn("Quanta.Debug: pass the Iris module, or put Iris at ReplicatedStorage.Packages.Iris")
+	return nil
+end
+
+local function partOf(m: Instance?): BasePart?
+	if not m then
+		return nil
+	end
+	if m:IsA("BasePart") then
+		return m
+	end
+	if m:IsA("Model") then
+		return m.PrimaryPart
+	end
+	return nil
+end
+
+local function grid(I: any, heads: { string }, rows: { { string } })
+	I.Table({ #heads, true, true, true, true })
+	for i, h in heads do
+		I.SetHeaderColumnIndex(i)
+		I.Text({ h })
+	end
+	for _, row in rows do
+		I.NextRow()
+		for i, v in row do
+			I.SetColumnIndex(i)
+			I.Text({ v })
+		end
+	end
+	I.End()
+end
+
+local function mountClient(impl: any, arg: any): () -> ()
+	local opts: any = if type(arg) == "table" and type(arg.Init) ~= "function" then arg else nil
+	local I: any = findIris(if opts then opts.iris else arg)
+	if not I then
+		return noop
+	end
+	local internal = I.Internal
+	local ownLoop: RBXScriptConnection? = nil
+	if not internal._started then
+		I.Init(nil, false, true)
+		irisManual = true
+	end
+	local cfg = impl.cfg
+	local stats = impl.stats
+	local hadStats = cfg.stats == true
+	if not hadStats then
+		cfg.stats = true
+		if impl.setStats then
+			impl.setStats(true)
+		end
+	end
+	local Codec = require(script.Parent.Codec) :: any
+	local rate: number = Codec.RATE
+	local me = PlayerService.LocalPlayer
+
+	local inKB, delayMs, jitMs, outKB, encMs = {}, {}, {}, {}, {}
+	local inState, delayState, jitState = I.State(inKB), I.State(delayMs), I.State(jitMs)
+	local outState, encState = I.State(outKB), I.State(encMs)
+	local winSize = I.State(Vector2.new(620, 460))
+	local winPos = I.State(Vector2.new(24, 96))
+	local tabIndex = I.State(1)
+	local gizState = I.State(opts ~= nil and opts.gizmos == true)
+	local ghostState = I.State(opts ~= nil and opts.ghosts == true)
+
+	local tap = { bytes = 0, packets = 0, lost = 0, jitter = 0, lastSeq = -1, lastT = -1, lastSend = 0, lastArr = 0 }
+	local snapConn: RBXScriptConnection? = nil
+	local function connectTap()
+		local folder = ReplicatedStorage:FindFirstChild(FOLDER)
+		local snap = folder and folder:FindFirstChild("Quanta_Snap")
+		if not snap or not snap:IsA("UnreliableRemoteEvent") then
+			return
+		end
+		snapConn = snap.OnClientEvent:Connect(function(b: any)
+			if typeof(b) ~= "buffer" then
+				return
+			end
+			local arr = os.clock()
+			local len = buffer.len(b)
+			tap.bytes += len
+			tap.packets += 1
+			if len < 8 then
+				return
+			end
+			local s16 = buffer.readu16(b, 0)
+			local t16 = buffer.readu16(b, 2)
+			local toff = buffer.readu16(b, 4)
+			if tap.lastSeq >= 0 then
+				local gap = (s16 - tap.lastSeq) % 65536
+				if gap > 1 and gap < 32768 then
+					tap.lost += gap - 1
+				end
+			end
+			tap.lastSeq = s16
+			local T
+			if tap.lastT >= 0 then
+				T = tap.lastT + (t16 - tap.lastT % 65536 + 32768) % 65536 - 32768
+			else
+				T = t16
+			end
+			local send = ((T * TU) // rate + toff) / TU
+			if tap.lastT >= 0 and T > tap.lastT then
+				local d = (arr - tap.lastArr) - (send - tap.lastSend)
+				tap.jitter += (math.abs(d) - tap.jitter) / 16
+			end
+			if T >= tap.lastT then
+				tap.lastT = T
+				tap.lastSend = send
+				tap.lastArr = arr
+			end
+		end)
+	end
+	connectTap()
+
+	local cur = {
+		kb = 0,
+		pps = 0,
+		loss = 0,
+		d = 0,
+		target = nil :: number?,
+		lm = nil :: number?,
+		ldev = nil :: number?,
+		offset = nil :: number?,
+		cpu = nil :: number?,
+		extrap = nil :: number?,
+		extrapRate = nil :: number?,
+		outKB = 0,
+		enc = nil :: number?,
+	}
+	local lastSample = os.clock()
+	local lastBytes, lastPackets, lastLost = 0, 0, 0
+	local lastFrames, lastCpu, lastExtrap = stats.frames or 0, stats.cpu or 0, stats.extrap or 0
+	local server: { [string]: any }? = nil
+	local prevServer: { [string]: any }? = nil
+	local clientKB: { [string]: number } = {}
+	local busy = false
+	local lastPoll = 0
+	local alive = true
+	local rf: RemoteFunction? = nil
+
+	local function poll()
+		if busy then
+			return
+		end
+		if not rf or not rf.Parent then
+			local f = ReplicatedStorage:FindFirstChild(FOLDER)
+			local r = f and f:FindFirstChild(DBG)
+			rf = if r and r:IsA("RemoteFunction") then r else nil
+		end
+		local remote = rf
+		if not remote then
+			return
+		end
+		busy = true
+		local opts = { positions = gizState:get() and ghostState:get() }
+		task.spawn(function()
+			local ok, info = pcall(remote.InvokeServer, remote, "info", opts)
+			busy = false
+			if not ok or not alive or type(info) ~= "table" then
+				return
+			end
+			local prev = server
+			if prev and info.t > prev.t then
+				local dt = info.t - prev.t
+				local before: { [string]: number } = {}
+				for _, c in prev.clients do
+					before[c.name] = c.bytes
+				end
+				local total = 0
+				for _, c in info.clients do
+					local b0 = before[c.name]
+					if b0 then
+						local kb = (c.bytes - b0) / dt / 1024
+						clientKB[c.name] = kb
+						total += kb
+					end
+				end
+				cur.outKB = total
+				local dticks = (info.ticks or 0) - (prev.ticks or 0)
+				if dticks > 0 then
+					cur.enc = (info.cpu - prev.cpu) / dticks * 1000
+				else
+					cur.enc = nil
+				end
+				push(outKB, cur.outKB)
+				push(encMs, cur.enc or 0)
+				outState:set(outKB)
+				encState:set(encMs)
+			end
+			prevServer = prev
+			server = info
+			if info.rate then
+				rate = info.rate
+			end
+		end)
+	end
+
+	local function sample()
+		local now = os.clock()
+		local dt = now - lastSample
+		if dt < PERIOD then
+			return
+		end
+		lastSample = now
+		if not snapConn then
+			connectTap()
+		end
+		cur.kb = (tap.bytes - lastBytes) / dt / 1024
+		cur.pps = (tap.packets - lastPackets) / dt
+		local got = tap.packets - lastPackets
+		local lost = tap.lost - lastLost
+		cur.loss = if got + lost > 0 then lost / (got + lost) * 100 else 0
+		lastBytes, lastPackets, lastLost = tap.bytes, tap.packets, tap.lost
+		if impl.timing then
+			local D, target, lm, ldev, offset, r = impl.timing()
+			cur.d = D * 1000
+			cur.target, cur.lm, cur.ldev, cur.offset = target * 1000, lm * 1000, ldev * 1000, offset
+			if r then
+				rate = r
+			end
+		else
+			cur.d = (os.clock() - impl.renderTime()) * 1000
+		end
+		local f, c, x = stats.frames or 0, stats.cpu or 0, stats.extrap or 0
+		if f > lastFrames then
+			cur.cpu = (c - lastCpu) / (f - lastFrames) * 1000
+			cur.extrap = x
+			cur.extrapRate = (x - lastExtrap) / dt
+		else
+			cur.cpu, cur.extrap, cur.extrapRate = nil, nil, nil
+		end
+		lastFrames, lastCpu, lastExtrap = f, c, x
+		push(inKB, cur.kb)
+		push(delayMs, cur.d)
+		push(jitMs, tap.jitter * 1000)
+		inState:set(inKB)
+		delayState:set(delayMs)
+		jitState:set(jitMs)
+		if now - lastPoll >= POLL then
+			lastPoll = now
+			poll()
+		end
+	end
+
+	local giz: Folder? = nil
+	local boxes: { [number]: { box: BoxHandleAdornment, bill: BillboardGui, label: TextLabel } } = {}
+	local ghosts: { SphereHandleAdornment } = {}
+
+	local function clearGizmos()
+		if giz then
+			giz:Destroy()
+			giz = nil
+		end
+		table.clear(boxes)
+		table.clear(ghosts)
+	end
+
+	local function colorOf(e: any, age: number, d: number): Color3
+		if e and e.paused then
+			return Color3.fromRGB(150, 150, 150)
+		end
+		if age > d + 250 then
+			return Color3.fromRGB(255, 70, 70)
+		end
+		if e and e.owner == me then
+			return Color3.fromRGB(80, 230, 120)
+		end
+		if e and e.owner then
+			return Color3.fromRGB(255, 210, 60)
+		end
+		return Color3.fromRGB(70, 200, 255)
+	end
+
+	local function renderAge(slot: number, srvNow: number): number?
+		local s = impl.stamp(slot)
+		if not s then
+			return nil
+		end
+		local tickA = s // STAMP_TICK
+		local rest = s % STAMP_TICK
+		local gap = rest // 65536
+		local alpha = (rest % 65536) / 65536
+		return (srvNow - (tickA + gap * alpha) / rate) * 1000
+	end
+
+	local function newestAge(slot: number, srvNow: number): number?
+		if not impl.lastTick then
+			return nil
+		end
+		local lt = impl.lastTick(slot)
+		if not lt then
+			return nil
+		end
+		return (srvNow - lt / rate) * 1000
+	end
+
+	local function updateGizmos(srvNow: number)
+		if not gizState:get() then
+			if giz then
+				clearGizmos()
+			end
+			return
+		end
+		local cam = workspace.CurrentCamera
+		if not giz then
+			local f = Instance.new("Folder")
+			f.Name = "QuantaDebugGizmos"
+			f.Parent = cam
+			giz = f
+		end
+		local parent = giz :: Folder
+		local seen: { [number]: boolean } = {}
+		for i, slot in impl.slots() do
+			if i > MAX_ROWS then
+				break
+			end
+			local e = Entities.fromSlot(slot)
+			local part = partOf(if e then e.model or e.part else impl.model(slot))
+			if part then
+				seen[slot] = true
+				local g = boxes[slot]
+				if not g then
+					local box = Instance.new("BoxHandleAdornment")
+					box.AlwaysOnTop = true
+					box.ZIndex = 5
+					box.Transparency = 0.65
+					box.Parent = parent
+					local bill = Instance.new("BillboardGui")
+					bill.AlwaysOnTop = true
+					bill.Size = UDim2.fromOffset(190, 22)
+					bill.StudsOffsetWorldSpace = Vector3.new(0, 3.5, 0)
+					bill.LightInfluence = 0
+					bill.Parent = parent
+					local label = Instance.new("TextLabel")
+					label.BackgroundTransparency = 0.35
+					label.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
+					label.TextColor3 = Color3.new(1, 1, 1)
+					label.Font = Enum.Font.Code
+					label.TextSize = 14
+					label.Size = UDim2.fromScale(1, 1)
+					label.Parent = bill
+					g = { box = box, bill = bill, label = label }
+					boxes[slot] = g
+				end
+				local age = renderAge(slot, srvNow) or 0
+				g.box.Adornee = part
+				g.box.Size = part.Size + Vector3.new(0.2, 0.2, 0.2)
+				g.box.Color3 = colorOf(e, age, cur.d)
+				g.bill.Adornee = part
+				g.label.Text = string.format("%s s%d %s %dms", if e then "#" .. e.id else "", slot, if e then e.type else "", math.round(age))
+			end
+		end
+		for slot, g in boxes do
+			if not seen[slot] then
+				g.box:Destroy()
+				g.bill:Destroy()
+				boxes[slot] = nil
+			end
+		end
+		local n = 0
+		local info = server
+		if ghostState:get() and info then
+			for _, row in info.rows do
+				if row.x then
+					n += 1
+					local s = ghosts[n]
+					if not s then
+						local a = Instance.new("SphereHandleAdornment")
+						a.AlwaysOnTop = true
+						a.ZIndex = 6
+						a.Radius = 0.6
+						a.Transparency = 0.25
+						a.Color3 = Color3.fromRGB(255, 80, 200)
+						a.Adornee = workspace.Terrain
+						a.Parent = parent
+						ghosts[n] = a
+						s = a
+					end
+					s.CFrame = CFrame.new(row.x, row.y, row.z)
+					s.Visible = true
+				end
+			end
+		end
+		for k = n + 1, #ghosts do
+			ghosts[k].Visible = false
+		end
+	end
+
+	local function serverTab()
+		local s = server
+		if not s then
+			I.Text({ "No server data yet. The server panel runs in Studio after Quanta.Start." })
+			return
+		end
+		I.Text({
+			string.format(
+				"tick %d @ %d Hz   slots %d / %d   entities %d",
+				s.tick,
+				s.rate,
+				s.used,
+				s.slots or 0,
+				s.entities
+			),
+		})
+		I.Text({
+			string.format(
+				"out %.2f KB/s   encode %s ms/tick   records %s   keyframes %s   deferred %s",
+				cur.outKB,
+				if cur.enc then fmt(cur.enc, 3) else "n/a",
+				tostring(s.records),
+				tostring(s.keyframes),
+				tostring(s.deferred)
+			),
+		})
+		if not cur.enc then
+			I.Text({ "encode ms: waiting for server stats (they turn on while the panel is open)" })
+		end
+		if s.upPackets then
+			I.Text({
+				string.format(
+					"uploads %d pkts %d B   rejected %d   stale %d   junk %d",
+					s.upPackets or 0,
+					s.upBytes or 0,
+					s.upRejected or 0,
+					s.upStale or 0,
+					s.upJunk or 0
+				),
+			})
+		end
+		I.PlotLines({ "out KB/s", 44, 0, nil, fmt(cur.outKB, 2) }, { values = outState })
+		I.PlotLines({ "encode ms", 44, 0, nil, fmt(cur.enc, 3) }, { values = encState })
+		I.Tree({ string.format("Clients (%d)", #s.clients) })
+		local crow = {}
+		local msPerTick = 1000 / s.rate
+		for _, c in s.clients do
+			table.insert(crow, {
+				c.name,
+				tostring(c.lastAck),
+				if c.lag >= 0 then string.format("%d (%d ms)", c.lag, math.round(c.lag * msPerTick)) else "-",
+				tostring(c.seq),
+				string.format("%.1f KB", c.bytes / 1024),
+				fmt(clientKB[c.name], 2),
+			})
+		end
+		grid(I, { "player", "lastAck", "ack lag", "seq", "sent", "KB/s" }, crow)
+		I.End()
+		I.Tree({ string.format("Entities (%d slots)", s.used) })
+		local erow = {}
+		for _, r in s.rows do
+			table.insert(erow, {
+				tostring(r.slot),
+				if r.id then "#" .. r.id else "-",
+				tostring(r.kind),
+				r.owner,
+				if r.paused then "paused" else "",
+				if r.hist >= 0 then tostring(r.hist) else "-",
+				if r.age >= 0 then r.age .. " ms" else "-",
+			})
+		end
+		grid(I, { "slot", "id", "type", "owner", "state", "history", "upload age" }, erow)
+		if s.used > #s.rows then
+			I.Text({ string.format("... %d more", s.used - #s.rows) })
+		end
+		I.End()
+	end
+
+	local function clientTab(srvNow: number)
+		I.Text({
+			string.format(
+				"in %.2f KB/s   %.1f pkts/s   loss %.1f%%   jitter %.1f ms",
+				cur.kb,
+				cur.pps,
+				cur.loss,
+				tap.jitter * 1000
+			),
+		})
+		if cur.pps == 0 and tap.packets > 0 then
+			I.Text({ "no snapshots this second: entities may be paused, hidden by a rule or past `far` from your focus" })
+		end
+		local tline = string.format("render delay %.0f ms", cur.d)
+		if cur.target then
+			tline ..= string.format(
+				"   target %.0f ms   late %.1f +- %.1f ms   offset %.3f s",
+				cur.target,
+				cur.lm or 0,
+				cur.ldev or 0,
+				cur.offset or 0
+			)
+		end
+		I.Text({ tline })
+		if cur.extrap then
+			I.Text({
+				string.format(
+					"extrapolated %d (%.1f/s)   cpu %.3f ms/frame",
+					cur.extrap,
+					cur.extrapRate or 0,
+					cur.cpu or 0
+				),
+			})
+		else
+			I.Text({ "extrapolation count needs client stats: call Quanta.Debug before Quanta.Start" })
+		end
+		I.PlotLines({ "in KB/s", 44, 0, nil, fmt(cur.kb, 2) }, { values = inState })
+		I.PlotLines({ "delay ms", 44, 0, nil, fmt(cur.d, 0) }, { values = delayState })
+		I.PlotLines({ "jitter ms", 44, 0, nil, fmt(tap.jitter * 1000, 1) }, { values = jitState })
+		local list = impl.slots()
+		I.Tree({ string.format("Entities (%d rendered, %d known)", #list, #Entities.all()) })
+		local rows = {}
+		for i, slot in list do
+			if i > MAX_ROWS then
+				break
+			end
+			local e = Entities.fromSlot(slot)
+			local m = if e then e.model else impl.model(slot)
+			local owner = if e then (if e.owner == me then "me" else ownerName(e)) else ""
+			table.insert(rows, {
+				tostring(slot),
+				if e then "#" .. e.id else "-",
+				if e then e.type else "",
+				owner,
+				if m then m.Name else "-",
+				fmt(renderAge(slot, srvNow), 0),
+				fmt(newestAge(slot, srvNow), 0),
+			})
+		end
+		grid(I, { "slot", "id", "type", "owner", "model", "render age", "newest age" }, rows)
+		if #list > MAX_ROWS then
+			I.Text({ string.format("... %d more", #list - MAX_ROWS) })
+		end
+		I.End()
+	end
+
+	local stop: () -> ()
+	local function draw()
+		local ok, err = pcall(sample)
+		if not ok then
+			warn("Quanta.Debug: " .. tostring(err))
+		end
+		local srvNow = impl.serverTime()
+		local w = I.Window({ "Quanta debug" }, {
+			size = winSize,
+			position = winPos,
+		})
+		if w.closed() then
+			task.defer(stop)
+		end
+		if w.state.isUncollapsed.value and w.state.isOpened.value then
+			I.SameLine()
+			I.Checkbox({ "gizmos" }, { isChecked = gizState })
+			I.Checkbox({ "server ghosts" }, { isChecked = ghostState })
+			I.End()
+			I.TabBar({}, { index = tabIndex })
+			I.Tab({ "Client" })
+			if tabIndex:get() == 1 then
+				clientTab(srvNow)
+			end
+			I.End()
+			I.Tab({ "Server" })
+			if tabIndex:get() == 2 then
+				serverTab()
+			end
+			I.End()
+			I.End()
+		end
+		I.End()
+		updateGizmos(srvNow)
+	end
+
+	local disconnect = I:Connect(draw)
+	if irisManual then
+		ownLoop = RunService.Heartbeat:Connect(function(dt: number)
+			internal._cycle(dt)
+		end)
+	end
+	local done = false
+	stop = function()
+		if done then
+			return
+		end
+		done = true
+		alive = false
+		panel = nil
+		disconnect()
+		if ownLoop then
+			internal._cycle(0)
+			ownLoop:Disconnect()
+			ownLoop = nil
+		end
+		if snapConn then
+			snapConn:Disconnect()
+		end
+		clearGizmos()
+		if not hadStats then
+			cfg.stats = false
+			if impl.setStats then
+				impl.setStats(false)
+			end
+		end
+		local remote = rf
+		if remote and remote.Parent then
+			task.spawn(pcall, remote.InvokeServer, remote, "close")
+		end
+	end
+	panel = stop
+	return stop
+end
+
+function Debug.mount(impl: any, arg: any?): () -> ()
+	if not IS_STUDIO then
+		return noop
+	end
+	if arg == false then
+		local s = if IS_SERVER then served else panel
+		if s then
+			s()
+		end
+		return noop
+	end
+	if IS_SERVER then
+		return Debug.serve(impl)
+	end
+	if panel then
+		return panel
+	end
+	return mountClient(impl, arg)
+end
+
+return Debug
+]])
+writeScript(quantaPkg, "ModuleScript", "Entities", [[--!strict
+local CollectionService = game:GetService("CollectionService")
+local PlayerService = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Types = require(script.Parent.Types)
+local Remotes = require(script.Parent.Remotes)
+
+type Entity = Types.Entity
+type TypeConfig = Types.TypeConfig
+type SpawnOptions = Types.SpawnOptions
+type SpawnHandler = Types.SpawnHandler
+type DespawnHandler = Types.DespawnHandler
+type TickHandler = Types.TickHandler
+
+type Rec = {
+	kind: string,
+	tag: { [string]: any },
+	cfg: TypeConfig,
+	moving: boolean,
+	clearTick: number,
+	proxy: BasePart?,
+	held: BasePart?,
+	anchored: boolean,
+	settingAnchor: boolean,
+	anchorConn: RBXScriptConnection?,
+	conns: { RBXScriptConnection },
+}
+
+local IS_SERVER = RunService:IsServer()
+local ATTR = "QuantaId"
+local CTAG = "QuantaEntity"
+local RING = 64
+
+local Entities = {}
+
+local impl: any = nil
+local hooks: any = nil
+local TYPES: { [string]: TypeConfig } = {}
+local BYID: { [number]: Entity } = {}
+local BYSLOT: { [number]: Entity } = {}
+local BYMODEL: { [Instance]: Entity } = {}
+local BYPLAYER: { [Player]: Entity } = {}
+local REC: { [Entity]: Rec } = {}
+local PROXY: { [Instance]: Entity } = {}
+local CLONE: { [Instance]: Entity } = {}
+local DRIVE: { Rec } = {}
+local DP: { BasePart } = {}
+local DC: { CFrame } = {}
+local nDrive = 0
+local spawnL: { SpawnHandler } = {}
+local despawnL: { DespawnHandler } = {}
+local tickFn: TickHandler? = nil
+local conns: { RBXScriptConnection } = {}
+local started = false
+local nextId = 0
+local remotes: any = nil
+local proxyFolder: Folder? = nil
+local localPlayer: Player? = if IS_SERVER then nil else PlayerService.LocalPlayer
+
+Entities.TYPES = TYPES
+Entities.BYSLOT = BYSLOT
+Entities.REC = REC
+
+local function merge(dst: TypeConfig, src: TypeConfig?)
+	if src then
+		for k, v in src :: any do
+			(dst :: any)[k] = v
+		end
+	end
+end
+
+function Entities.type(name: string, config: TypeConfig?): TypeConfig
+	assert(type(name) == "string" and name ~= "", "Quanta.Type: name must be a non-empty string")
+	local c = TYPES[name]
+	if not c then
+		c = {}
+		TYPES[name] = c
+	end
+	merge(c, config)
+	return c
+end
+
+Entities.type("Player", { owner = "client", primary = "HumanoidRootPart" })
+
+function Entities.bind(core: any, extra: any)
+	impl = core
+	hooks = extra
+end
+
+local function primaryOf(model: Instance?, primary: string?): BasePart?
+	if not model then
+		return nil
+	end
+	if model:IsA("BasePart") then
+		return model
+	end
+	if primary then
+		local p = model:FindFirstChild(primary)
+		if p and p:IsA("BasePart") then
+			return p
+		end
+		return nil
+	end
+	if model:IsA("Model") then
+		return model.PrimaryPart
+	end
+	return nil
+end
+
+Entities.primaryOf = primaryOf
+
+local function connect(list: { RBXScriptConnection }, cn: RBXScriptConnection)
+	table.insert(list, cn)
+end
+
+local function disconnectAll(list: { RBXScriptConnection })
+	for _, cn in list do
+		cn:Disconnect()
+	end
+	table.clear(list)
+end
+
+local function fireSpawn(slot: number, kind: string, tag: any, e: Entity?): Instance?
+	local model: Instance? = nil
+	for _, fn in table.clone(spawnL) do
+		local ok, r = pcall(fn, slot, kind, tag, e)
+		if not ok then
+			task.spawn(error, r)
+		elseif model == nil and typeof(r) == "Instance" then
+			model = r
+		end
+	end
+	return model
+end
+
+local function fireDespawn(slot: number, model: Instance?, e: Entity?): boolean
+	local keep = false
+	for _, fn in table.clone(despawnL) do
+		local ok, r = pcall(fn, slot, model, e)
+		if not ok then
+			task.spawn(error, r)
+		elseif r == true then
+			keep = true
+		end
+	end
+	return keep
+end
+
+function Entities.onSpawn(fn: SpawnHandler?): () -> ()
+	if fn == nil then
+		table.clear(spawnL)
+		return function() end
+	end
+	table.insert(spawnL, fn)
+	return function()
+		local i = table.find(spawnL, fn)
+		if i then
+			table.remove(spawnL, i)
+		end
+	end
+end
+
+function Entities.onDespawn(fn: DespawnHandler?): () -> ()
+	if fn == nil then
+		table.clear(despawnL)
+		return function() end
+	end
+	table.insert(despawnL, fn)
+	return function()
+		local i = table.find(despawnL, fn)
+		if i then
+			table.remove(despawnL, i)
+		end
+	end
+end
+
+function Entities.onTick(fn: TickHandler?)
+	tickFn = fn
+end
+
+function Entities.fromPlayer(player: Player): Entity?
+	return BYPLAYER[player]
+end
+
+function Entities.fromModel(model: Instance): Entity?
+	return BYMODEL[model]
+end
+
+function Entities.fromSlot(slot: number): Entity?
+	return BYSLOT[slot]
+end
+
+function Entities.fromId(id: number): Entity?
+	return BYID[id]
+end
+
+function Entities.all(): { Entity }
+	local out = {}
+	for _, e in BYID do
+		table.insert(out, e)
+	end
+	table.sort(out, function(a, b)
+		return a.id < b.id
+	end)
+	return out
+end
+
+local function index(e: Entity)
+	BYID[e.id] = e
+	if e.slot >= 0 then
+		BYSLOT[e.slot] = e
+	end
+	if e.model then
+		BYMODEL[e.model] = e
+	end
+	if e.player then
+		BYPLAYER[e.player] = e
+	end
+end
+
+local function unindex(e: Entity)
+	if BYID[e.id] == e then
+		BYID[e.id] = nil
+	end
+	if e.slot >= 0 and BYSLOT[e.slot] == e then
+		BYSLOT[e.slot] = nil
+	end
+	if e.model and BYMODEL[e.model] == e then
+		BYMODEL[e.model] = nil
+	end
+	if e.player and BYPLAYER[e.player] == e then
+		BYPLAYER[e.player] = nil
+	end
+end
+
+local function checkLive(e: Entity, name: string): Rec
+	local rec = REC[e]
+	if not rec or e.destroyed then
+		error("Quanta." .. name .. ": entity is destroyed or unknown", 3)
+	end
+	return rec
+end
+
+local function fireEnt(op: string, id: number, value: any?)
+	if remotes then
+		remotes.Ent:FireAllClients(op, id, value)
+	end
+end
+
+local function divisorOf(tc: TypeConfig): number
+	local r = tc.rate
+	if not r or r <= 0 then
+		return 1
+	end
+	local base = impl.cfg.rate or 30
+	local k = 1
+	while k < 8 and base / (k * 2) >= r - 1e-6 do
+		k *= 2
+	end
+	return k
+end
+
+local function registerCore(e: Entity, rec: Rec)
+	local source: Instance? = if e.owner then nil else e.part
+	local slot = impl.register(e, rec.kind, source, rec.tag)
+	e.slot = slot
+	BYSLOT[slot] = e
+	rec.clearTick = impl.tick and impl.tick() or -1
+	if impl.setOwner then
+		impl.setOwner(slot, e.owner)
+	end
+	if e.owner and e.part and impl.setSource then
+		impl.setSource(slot, e.part, false)
+	end
+	if impl.setDivisor then
+		local k = divisorOf(rec.cfg)
+		if k > 1 then
+			impl.setDivisor(slot, k)
+		end
+	end
+	if e.part then
+		impl.set(e, e.part.CFrame, e.part.AssemblyLinearVelocity)
+	end
+end
+
+function Entities.spawn(typeName: string, model: Instance?, options: SpawnOptions?): Entity
+	assert(IS_SERVER, "Quanta.Spawn is server-only")
+	local tc = TYPES[typeName]
+	if not tc then
+		error("Quanta.Spawn: unknown entity type " .. tostring(typeName) .. " (declare it with Quanta.Type)", 2)
+	end
+	if model then
+		local old = BYMODEL[model]
+		if old and not old.destroyed then
+			return old
+		end
+	end
+	local o: SpawnOptions = options or {}
+	local owner = o.owner
+	if owner == nil and tc.owner == "client" then
+		owner = o.player
+	end
+	local part = primaryOf(model, tc.primary)
+	if model and not part then
+		error("Quanta.Spawn: " .. model:GetFullName() .. " has no primary part " .. tostring(tc.primary or "PrimaryPart"), 2)
+	end
+	if not model and not tc.template then
+		error("Quanta.Spawn: type " .. typeName .. " needs a model or a template", 2)
+	end
+	nextId += 1
+	local id = nextId
+	local tag = {
+		__q = id,
+		t = typeName,
+		m = model,
+		o = owner,
+		p = o.player,
+		x = o.tag,
+		k = tc.primary,
+		v = tc.template,
+		z = false,
+	}
+	local e: Entity = {
+		id = id,
+		slot = -1,
+		type = typeName,
+		model = model,
+		part = part,
+		owner = owner,
+		player = o.player,
+		tag = o.tag,
+		paused = false,
+		destroyed = false,
+	}
+	local rec: Rec = {
+		kind = "",
+		tag = tag,
+		cfg = tc,
+		moving = false,
+		clearTick = -1,
+		proxy = nil,
+		held = nil,
+		anchored = false,
+		settingAnchor = false,
+		anchorConn = nil,
+		conns = {},
+	}
+	REC[e] = rec
+	if model then
+		model:SetAttribute(ATTR, id)
+		CollectionService:AddTag(model, CTAG)
+		connect(rec.conns, model.Destroying:Connect(function()
+			Entities.despawn(e)
+		end))
+	end
+	registerCore(e, rec)
+	if o.cframe then
+		impl.set(e, o.cframe)
+	end
+	index(e)
+	if hooks and hooks.added then
+		hooks.added(e)
+	end
+	fireSpawn(e.slot, typeName, e.tag, e)
+	return e
+end
+
+function Entities.despawn(e: Entity)
+	local rec = REC[e]
+	if not rec or e.destroyed then
+		return
+	end
+	e.destroyed = true
+	REC[e] = nil
+	disconnectAll(rec.conns)
+	if IS_SERVER then
+		impl.unregister(e)
+		if hooks and hooks.removed then
+			hooks.removed(e)
+		end
+		local m = e.model
+		if m and m.Parent ~= nil then
+			m:SetAttribute(ATTR, nil)
+			CollectionService:RemoveTag(m, CTAG)
+		end
+	end
+	unindex(e)
+	fireDespawn(e.slot, e.model, e)
+end
+
+function Entities.setOwner(e: Entity, player: Player?): Entity
+	assert(IS_SERVER, "Quanta.SetOwner is server-only")
+	local rec = checkLive(e, "SetOwner")
+	if e.owner == player then
+		return e
+	end
+	fireEnt("m", e.id)
+	impl.unregister(e)
+	if BYSLOT[e.slot] == e then
+		BYSLOT[e.slot] = nil
+	end
+	if hooks and hooks.removed then
+		hooks.removed(e)
+	end
+	e.owner = player
+	rec.tag.o = player
+	registerCore(e, rec)
+	if hooks and hooks.added then
+		hooks.added(e)
+	end
+	return e
+end
+
+local function unhold(rec: Rec)
+	local cn = rec.anchorConn
+	if cn then
+		rec.anchorConn = nil
+		cn:Disconnect()
+	end
+	local p = rec.held
+	if p then
+		rec.held = nil
+		if p.Parent ~= nil then
+			rec.settingAnchor = true
+			p.Anchored = rec.anchored
+			rec.settingAnchor = false
+		end
+	end
+end
+
+local function setPausedLocal(e: Entity, rec: Rec, paused: boolean)
+	e.paused = paused
+	if IS_SERVER then
+		return
+	end
+	if impl.setPaused then
+		impl.setPaused(e.slot, paused)
+	end
+	if paused then
+		unhold(rec)
+	end
+end
+
+function Entities.pause(e: Entity)
+	local rec = checkLive(e, "Pause")
+	if e.paused then
+		return
+	end
+	if IS_SERVER then
+		e.paused = true
+		rec.tag.z = true
+		if impl.setPaused then
+			impl.setPaused(e.slot, true)
+		end
+		if hooks and hooks.paused then
+			hooks.paused(e, true)
+		end
+		fireEnt("p", e.id, true)
+	else
+		setPausedLocal(e, rec, true)
+	end
+end
+
+function Entities.resume(e: Entity)
+	local rec = checkLive(e, "Resume")
+	if not e.paused then
+		return
+	end
+	if IS_SERVER then
+		e.paused = false
+		rec.tag.z = false
+		if impl.setPaused then
+			impl.setPaused(e.slot, false)
+		end
+		if hooks and hooks.paused then
+			hooks.paused(e, false)
+		end
+		fireEnt("p", e.id, false)
+	else
+		setPausedLocal(e, rec, false)
+	end
+end
+
+function Entities.clear(e: Entity)
+	local rec = checkLive(e, "Clear")
+	if IS_SERVER then
+		rec.clearTick = impl.tick()
+		if impl.clear then
+			impl.clear(e.slot)
+		end
+		if hooks and hooks.cleared then
+			hooks.cleared(e)
+		end
+		fireEnt("c", e.id)
+	elseif impl.clear then
+		impl.clear(e.slot)
+	end
+end
+
+function Entities.teleport(e: Entity, cf: CFrame)
+	assert(IS_SERVER, "Quanta.Teleport is server-only")
+	local rec = checkLive(e, "Teleport")
+	local m = e.model
+	if e.part and m and m:IsA("Model") then
+		m:PivotTo(cf * e.part.CFrame:ToObjectSpace(m:GetPivot()))
+	elseif m and m:IsA("Model") then
+		m:PivotTo(cf)
+	elseif e.part then
+		e.part.CFrame = cf
+	end
+	impl.set(e, cf, Vector3.zero)
+	rec.clearTick = impl.tick()
+	if impl.clear then
+		impl.clear(e.slot)
+	end
+	if hooks and hooks.teleported then
+		hooks.teleported(e, cf)
+	end
+	fireEnt("c", e.id)
+end
+
+function Entities.getAtTime(e: any, t: number): CFrame?
+	local rec = REC[e]
+	if not rec then
+		return impl.GetAtTime(e, t)
+	end
+	if e.destroyed or e.paused then
+		return nil
+	end
+	if hooks and hooks.timeShift then
+		t += hooks.timeShift(e)
+	end
+	return impl.GetAtTime(e, t)
+end
+
+function Entities.getAtClock(e: any, clock: number): CFrame?
+	return Entities.getAtTime(e, impl.clockToTime(clock))
+end
+
+function Entities.hasHistory(e: Entity): boolean
+	local rec = REC[e]
+	if not rec or e.destroyed or e.paused then
+		return false
+	end
+	return impl.GetAtTimeSlot(e.slot, impl.serverTime()) ~= nil
+end
+
+function Entities.historySize(e: Entity): number
+	local rec = REC[e]
+	if not rec or not Entities.hasHistory(e) then
+		return 0
+	end
+	return math.clamp(impl.tick() - rec.clearTick, 0, RING)
+end
+
+local function serverTick(T: number)
+	if hooks and hooks.tick then
+		hooks.tick(T)
+	end
+	local fn = tickFn
+	if fn then
+		fn(T)
+	end
+end
+
+local function makeProxy(slot: number): BasePart
+	local folder = proxyFolder
+	if not folder or folder.Parent == nil then
+		local f = Instance.new("Folder")
+		f.Name = "QuantaProxies"
+		f.Parent = workspace
+		proxyFolder = f
+		folder = f
+	end
+	local p = Instance.new("Part")
+	p.Name = "Q" .. slot
+	p.Size = Vector3.new(0.2, 0.2, 0.2)
+	p.Transparency = 1
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Parent = folder
+	return p
+end
+
+local function cloneTemplate(name: string, slot: number): Instance?
+	local folder = impl.cfg.templates or ReplicatedStorage:FindFirstChild("QuantaTemplates")
+	local tpl = folder and folder:FindFirstChild(name)
+	if not tpl then
+		return nil
+	end
+	local m = tpl:Clone()
+	m.Name = name .. "_" .. slot
+	m.Parent = impl.cfg.parent or workspace
+	return m
+end
+
+local function findModel(id: number): Instance?
+	for _, inst in CollectionService:GetTagged(CTAG) do
+		if inst:GetAttribute(ATTR) == id then
+			return inst
+		end
+	end
+	return nil
+end
+
+local function attachModel(e: Entity, rec: Rec, model: Instance)
+	if e.model and e.model ~= model and BYMODEL[e.model] == e then
+		BYMODEL[e.model] = nil
+	end
+	e.model = model
+	BYMODEL[model] = e
+	e.part = primaryOf(model, rec.tag.k)
+	if not e.part and rec.tag.k then
+		local name = rec.tag.k
+		local cn: RBXScriptConnection
+		cn = model.ChildAdded:Connect(function(c)
+			if c.Name == name and c:IsA("BasePart") and REC[e] == rec and e.model == model then
+				cn:Disconnect()
+				e.part = c
+			end
+		end)
+		connect(rec.conns, cn)
+	end
+end
+
+local function clientSpawn(slot: number, kind: string, tag: { [string]: any }): Instance?
+	local id = tag.__q :: number
+	local e = BYID[id]
+	local rec = e and REC[e]
+	local fresh = false
+	if e and rec then
+		if e.slot >= 0 and BYSLOT[e.slot] == e then
+			BYSLOT[e.slot] = nil
+		end
+		rec.moving = false
+		rec.tag = tag
+		e.owner = tag.o
+	else
+		fresh = true
+		local ne: Entity = {
+			id = id,
+			slot = slot,
+			type = tag.t,
+			model = nil,
+			part = nil,
+			owner = tag.o,
+			player = tag.p,
+			tag = tag.x,
+			paused = tag.z == true,
+			destroyed = false,
+		}
+		e = ne
+		rec = {
+			kind = kind,
+			tag = tag,
+			cfg = TYPES[tag.t] or {},
+			moving = false,
+			clearTick = -1,
+			proxy = nil,
+			held = nil,
+			anchored = false,
+			conns = {},
+		}
+		REC[ne] = rec :: Rec
+	end
+	local en = e :: Entity
+	local r = rec :: Rec
+	en.slot = slot
+	en.paused = tag.z == true
+	local own = localPlayer ~= nil and en.owner == localPlayer
+	local result: Instance? = nil
+	if tag.v then
+		if not own then
+			result = cloneTemplate(tag.v, slot)
+			if result then
+				CLONE[result] = en
+				en.model = result
+				en.part = primaryOf(result, nil)
+			end
+		end
+	else
+		local model = tag.m or en.model or findModel(id)
+		if model then
+			attachModel(en, r, model)
+		end
+		if not own then
+			local p = makeProxy(slot)
+			r.proxy = p
+			PROXY[p] = en
+			table.insert(DRIVE, r)
+			result = p
+		end
+	end
+	if impl.setDelay and r.cfg.delay then
+		impl.setDelay(slot, r.cfg.delay)
+	end
+	index(en)
+	if hooks and hooks.added then
+		hooks.added(en)
+	end
+	if fresh then
+		fireSpawn(slot, en.type, en.tag, en)
+	end
+	return result
+end
+
+local function clientDestroy(e: Entity)
+	local rec = REC[e]
+	if not rec or e.destroyed then
+		return
+	end
+	unhold(rec)
+	local i = table.find(DRIVE, rec)
+	if i then
+		table.remove(DRIVE, i)
+	end
+	local p = rec.proxy
+	if p then
+		PROXY[p] = nil
+		rec.proxy = nil
+	end
+	e.destroyed = true
+	REC[e] = nil
+	disconnectAll(rec.conns)
+	if hooks and hooks.removed then
+		hooks.removed(e)
+	end
+	unindex(e)
+	local keep = fireDespawn(e.slot, e.model, e)
+	local m = e.model
+	if m and CLONE[m] == e then
+		CLONE[m] = nil
+		if not keep then
+			m:Destroy()
+		end
+	end
+end
+
+local function factory(slot: number, kind: string, tag: any): Instance?
+	if type(tag) == "table" and tag.__q ~= nil then
+		return clientSpawn(slot, kind, tag)
+	end
+	return fireSpawn(slot, kind, tag, nil)
+end
+
+local function onModelGone(slot: number, m: Instance)
+	local pe = PROXY[m]
+	if pe then
+		PROXY[m] = nil
+		local rec = REC[pe]
+		if rec then
+			unhold(rec)
+			rec.proxy = nil
+			local i = table.find(DRIVE, rec)
+			if i then
+				table.remove(DRIVE, i)
+			end
+			if not rec.moving then
+				clientDestroy(pe)
+			end
+		end
+		m:Destroy()
+		return
+	end
+	local ce = CLONE[m]
+	if ce then
+		local rec = REC[ce]
+		if rec and rec.moving then
+			CLONE[m] = nil
+			m:Destroy()
+		else
+			clientDestroy(ce)
+		end
+		return
+	end
+	if not fireDespawn(slot, m, nil) then
+		m:Destroy()
+	end
+end
+
+local function drive()
+	local n = 0
+	for i = 1, #DRIVE do
+		local rec = DRIVE[i]
+		local p = rec.proxy
+		local e = PROXY[p :: any]
+		if p and e and not e.paused then
+			local part = e.part
+			if (not part or part.Parent == nil) and e.model and e.model.Parent ~= nil then
+				part = primaryOf(e.model, rec.tag.k)
+				e.part = part
+			end
+			if p.Parent ~= nil and part and part.Parent ~= nil then
+				if rec.held ~= part then
+					unhold(rec)
+					rec.held = part
+					rec.anchored = part.Anchored
+					rec.anchorConn = part:GetPropertyChangedSignal("Anchored"):Connect(function()
+						if rec.settingAnchor then
+							return
+						end
+						rec.anchored = part.Anchored
+						if rec.held == part and not e.paused and not part.Anchored then
+							rec.settingAnchor = true
+							part.Anchored = true
+							rec.settingAnchor = false
+						end
+					end)
+					rec.settingAnchor = true
+					part.Anchored = true
+					rec.settingAnchor = false
+				end
+				n += 1
+				DP[n] = part
+				DC[n] = p.CFrame
+			elseif rec.held then
+				unhold(rec)
+			end
+		end
+	end
+	for i = n + 1, nDrive do
+		DP[i] = nil :: any
+		DC[i] = nil :: any
+	end
+	nDrive = n
+	if n > 0 then
+		workspace:BulkMoveTo(DP, DC, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+end
+
+local function onEnt(op: string, id: number, value: any)
+	local e = BYID[id]
+	local rec = e and REC[e]
+	if not e or not rec then
+		return
+	end
+	if op == "p" then
+		rec.tag.z = value == true
+		setPausedLocal(e, rec, value == true)
+		if hooks and hooks.paused then
+			hooks.paused(e, value == true)
+		end
+	elseif op == "c" then
+		if impl.clear then
+			impl.clear(e.slot)
+		end
+	elseif op == "m" then
+		rec.moving = true
+	end
+end
+
+function Entities.startServer()
+	if started then
+		return
+	end
+	started = true
+	impl.onState(serverTick)
+	remotes = Remotes.get()
+	remotes.Ent.Parent:SetAttribute("QuantaRate", impl.cfg.rate)
+end
+
+function Entities.startClient()
+	if started then
+		return
+	end
+	started = true
+	impl.onSpawn(factory)
+	impl.onDespawn(onModelGone)
+	RunService:BindToRenderStep("QuantaDrive", (impl.cfg.renderPriority or Enum.RenderPriority.Camera.Value - 1) + 1, drive)
+	connect(conns, CollectionService:GetInstanceAddedSignal(CTAG):Connect(function(inst)
+		local id = inst:GetAttribute(ATTR)
+		local e = type(id) == "number" and BYID[id] or nil
+		local rec = e and REC[e]
+		if e and rec and not rec.tag.v and e.model ~= inst then
+			attachModel(e, rec, inst)
+		end
+	end))
+	connect(conns, CollectionService:GetInstanceRemovedSignal(CTAG):Connect(function(inst)
+		local e = BYMODEL[inst]
+		local rec = e and REC[e]
+		if rec then
+			unhold(rec)
+		end
+	end))
+	task.spawn(function()
+		local r = Remotes.get()
+		if not started then
+			return
+		end
+		remotes = r
+		connect(conns, r.Ent.OnClientEvent:Connect(onEnt))
+		connect(conns, r.Despawn.OnClientEvent:Connect(function(slot)
+			local e = BYSLOT[slot]
+			local rec = e and REC[e]
+			if e and rec and not rec.proxy and not (e.model and CLONE[e.model] == e) then
+				if rec.moving then
+					BYSLOT[slot] = nil
+				else
+					clientDestroy(e)
+				end
+			end
+		end))
+	end)
+end
+
+function Entities.stop()
+	if not started then
+		return
+	end
+	started = false
+	if IS_SERVER then
+		for _, e in Entities.all() do
+			Entities.despawn(e)
+		end
+		impl.onState(nil)
+	else
+		RunService:UnbindFromRenderStep("QuantaDrive")
+		for _, e in Entities.all() do
+			clientDestroy(e)
+		end
+		impl.onSpawn(nil)
+		impl.onDespawn(nil)
+		for p in PROXY do
+			p:Destroy()
+		end
+		table.clear(PROXY)
+		if proxyFolder then
+			proxyFolder:Destroy()
+			proxyFolder = nil
+		end
+	end
+	disconnectAll(conns)
+	table.clear(DRIVE)
+	table.clear(DP)
+	table.clear(DC)
+	nDrive = 0
+	table.clear(CLONE)
+	table.clear(BYID)
+	table.clear(BYSLOT)
+	table.clear(BYMODEL)
+	table.clear(BYPLAYER)
+	table.clear(REC)
+	table.clear(spawnL)
+	table.clear(despawnL)
+	tickFn = nil
+	remotes = nil
+end
+
+return Entities
+]])
+writeScript(quantaPkg, "ModuleScript", "Fields", [[--!strict
+local Codec = require(script.Parent.Codec)
+
+export type FieldSpec = {
+	name: string,
+	bits: number,
+	type: ("uint" | "int" | "bool" | "float")?,
+	min: number?,
+	max: number?,
+}
+
+type Field = { shift: number, bits: number, kind: number, lo: number, span: number, top: number }
+
+local Fields = {}
+
+local BY: { [string]: Field } = {}
+local LIST: { string } = {}
+local TOTAL = 0
+
+local function add(name: string, shift: number, bits: number, kind: number, lo: number, hi: number)
+	local top = 2 ^ bits - 1
+	BY[name] = { shift = shift, bits = bits, kind = kind, lo = lo, span = hi - lo, top = top }
+	table.insert(LIST, name)
+end
+
+function Fields.define(specs: { FieldSpec })
+	table.clear(BY)
+	table.clear(LIST)
+	local shift = 0
+	for i, f in specs do
+		local bits = f.bits
+		assert(type(f.name) == "string", "Quanta: field " .. i .. " needs a name")
+		assert(type(bits) == "number" and bits >= 1 and bits <= 32 and bits % 1 == 0, "Quanta: field " .. f.name .. " needs bits 1..32")
+		assert(not BY[f.name], "Quanta: duplicate field " .. f.name)
+		local t = f.type or (if f.min ~= nil or f.max ~= nil then "float" else "uint")
+		if t == "float" then
+			add(f.name, shift, bits, 3, f.min or 0, f.max or 1)
+		elseif t == "int" then
+			add(f.name, shift, bits, 1, -2 ^ (bits - 1), 0)
+		elseif t == "bool" then
+			add(f.name, shift, bits, 2, 0, 0)
+		else
+			add(f.name, shift, bits, 0, 0, 0)
+		end
+		shift += bits
+	end
+	assert(shift <= 32, "Quanta: custom fields use " .. shift .. " bits, max 32")
+	TOTAL = math.max(shift, 1)
+	Codec.setMiscBits(TOTAL)
+	return TOTAL
+end
+
+function Fields.bits(): number
+	return TOTAL
+end
+
+function Fields.names(): { string }
+	return LIST
+end
+
+function Fields.put(misc: number, name: string, value: any): number
+	local f = BY[name]
+	if not f then
+		error("Quanta: unknown field " .. tostring(name), 2)
+	end
+	local q
+	local kind = f.kind
+	if kind == 0 then
+		q = math.clamp(value // 1, 0, f.top)
+	elseif kind == 1 then
+		q = math.clamp(value // 1 - f.lo, 0, f.top)
+	elseif kind == 2 then
+		q = if value then 1 else 0
+	else
+		q = math.clamp(math.round((value - f.lo) / f.span * f.top), 0, f.top)
+	end
+	return bit32.replace(misc, q, f.shift, f.bits)
+end
+
+function Fields.get(misc: number, name: string): any
+	local f = BY[name]
+	if not f then
+		error("Quanta: unknown field " .. tostring(name), 2)
+	end
+	local q = bit32.extract(misc, f.shift, f.bits)
+	local kind = f.kind
+	if kind == 0 then
+		return q
+	elseif kind == 1 then
+		return q + f.lo
+	elseif kind == 2 then
+		return q ~= 0
+	end
+	return f.lo + q / f.top * f.span
+end
+
+function Fields.decode(misc: number): { [string]: any }
+	local out = {}
+	for _, name in LIST do
+		out[name] = Fields.get(misc, name)
+	end
+	return out
+end
+
+local base = {}
+for name, f in Codec.FIELDS do
+	table.insert(base, { name = name, bits = f.bits, shift = f.shift })
+end
+table.sort(base, function(a, b)
+	return a.shift < b.shift
+end)
+for _, f in base do
+	add(f.name, f.shift, f.bits, 0, 0, 0)
+end
+TOTAL = Codec.MISC_BITS
+
+return Fields
+]])
+writeScript(quantaPkg, "ModuleScript", "Players", [[--!strict
+local PlayerService = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local Types = require(script.Parent.Types)
+local Codec = require(script.Parent.Codec)
+local Remotes = require(script.Parent.Remotes)
+local Entities = require(script.Parent.Entities)
+
+type Entity = Types.Entity
+
+type Owned = {
+	buf: buffer,
+	has: boolean,
+	t: number,
+	refX: number,
+	refY: number,
+	refZ: number,
+	refT: number,
+	teleT: number,
+	badT: number,
+	age: number,
+	misc: number,
+}
+
+type Bucket = { tokens: number, at: number }
+
+local IS_SERVER = RunService:IsServer()
+local TU = 100000
+local WRAP = 16777216
+local HALF = 8388608
+local MAX_RECORDS = 16
+
+local Players = {}
+
+local impl: any = nil
+local started = false
+local conns: { RBXScriptConnection } = {}
+local playerConns: { [Player]: { RBXScriptConnection } } = {}
+local remotes: any = nil
+
+local OWN: { [Entity]: Owned } = {}
+local BUCKET: { [Player]: Bucket } = {}
+
+local MINE: { [Entity]: boolean } = {}
+local SETCF: { [Entity]: CFrame } = {}
+local SETV: { [Entity]: Vector3 } = {}
+local MISCC: { [Entity]: number } = {}
+local LAST: { [Entity]: { any } } = {}
+local SCRATCH = buffer.create(32 * MAX_RECORDS)
+local POOL: { [number]: buffer } = {}
+local acc = 0
+local seq = 0
+local localPlayer: Player? = if IS_SERVER then nil else PlayerService.LocalPlayer
+
+Players.OWN = OWN
+
+local function miscBytes(): number
+	local w = Codec.MISC_BITS or 8
+	if w <= 0 then
+		return 0
+	elseif w <= 8 then
+		return 1
+	elseif w <= 16 then
+		return 2
+	end
+	return 4
+end
+
+function Players.recordSize(): number
+	return 21 + miscBytes()
+end
+
+function Players.encode(out: buffer, off: number, slot: number, S: buffer, so: number, mb: number): number
+	buffer.writeu16(out, off, slot)
+	for i = 0, 2 do
+		local v = math.clamp(buffer.readi32(S, so + i * 4), -HALF, HALF - 1) + HALF
+		buffer.writeu16(out, off + 2 + i * 3, v % 65536)
+		buffer.writeu8(out, off + 4 + i * 3, v // 65536)
+	end
+	buffer.writei16(out, off + 11, math.clamp(buffer.readi32(S, so + 12), -32768, 32767))
+	buffer.writei16(out, off + 13, math.clamp(buffer.readi32(S, so + 16), -32768, 32767))
+	buffer.writei16(out, off + 15, math.clamp(buffer.readi32(S, so + 20), -32768, 32767))
+	buffer.writeu32(out, off + 17, buffer.readu32(S, so + 24))
+	local m = buffer.readu32(S, so + 28)
+	if mb == 1 then
+		buffer.writeu8(out, off + 21, m % 256)
+	elseif mb == 2 then
+		buffer.writeu16(out, off + 21, m % 65536)
+	elseif mb == 4 then
+		buffer.writeu32(out, off + 21, m)
+	end
+	return off + 21 + mb
+end
+
+function Players.decode(b: buffer, off: number, D: buffer, dof: number, mb: number): number
+	for i = 0, 2 do
+		local v = buffer.readu16(b, off + 2 + i * 3) + buffer.readu8(b, off + 4 + i * 3) * 65536 - HALF
+		buffer.writei32(D, dof + i * 4, v)
+	end
+	buffer.writei32(D, dof + 12, buffer.readi16(b, off + 11))
+	buffer.writei32(D, dof + 16, buffer.readi16(b, off + 13))
+	buffer.writei32(D, dof + 20, buffer.readi16(b, off + 15))
+	buffer.writeu32(D, dof + 24, buffer.readu32(b, off + 17))
+	local m = 0
+	if mb == 1 then
+		m = buffer.readu8(b, off + 21)
+	elseif mb == 2 then
+		m = buffer.readu16(b, off + 21)
+	elseif mb == 4 then
+		m = buffer.readu32(b, off + 21)
+	end
+	buffer.writeu32(D, dof + 28, m)
+	return buffer.readu16(b, off)
+end
+
+function Players.header(out: buffer, s: number, serverTime: number)
+	local u = math.round(serverTime * TU) % WRAP
+	buffer.writeu8(out, 0, s % 256)
+	buffer.writeu16(out, 1, u % 65536)
+	buffer.writeu8(out, 3, u // 65536)
+end
+
+function Players.unwrap(b: buffer, now: number): number
+	local u = buffer.readu16(b, 1) + buffer.readu8(b, 3) * 65536
+	local nu = math.round(now * TU)
+	local d = (u - nu) % WRAP
+	if d >= HALF then
+		d -= WRAP
+	end
+	return (nu + d) / TU
+end
+
+local function newOwned(e: Entity, now: number): Owned
+	local p = e.part
+	local pos = if p then p.Position else Vector3.zero
+	return {
+		buf = buffer.create(32),
+		has = false,
+		t = -math.huge,
+		refX = pos.X,
+		refY = pos.Y,
+		refZ = pos.Z,
+		refT = now,
+		teleT = -1,
+		badT = -1,
+		age = 0,
+		misc = -1,
+	}
+end
+
+local function stat(key: string, n: number)
+	local st = impl.stats
+	if impl.cfg.stats and st then
+		st[key] = (st[key] or 0) + n
+	end
+end
+
+local function resync(e: Entity, st: Owned, t: number)
+	local p = e.part
+	if p and p.Parent ~= nil then
+		local pos = p.Position
+		st.refX, st.refY, st.refZ = pos.X, pos.Y, pos.Z
+	end
+	st.refT = t
+	st.badT = -1
+end
+
+local function dropLive(e: Entity)
+	if impl.setLive and e.slot >= 0 then
+		impl.setLive(e.slot, nil)
+	end
+end
+
+local function pushShift(e: Entity, st: Owned)
+	if impl.setTimeShift then
+		impl.setTimeShift(e.slot, if st.has then math.max(0, st.age - (impl.cfg.ownerLead or 0)) else 0)
+	end
+end
+
+local function validate(e: Entity, st: Owned, D: buffer, ts: number): boolean
+	local x, y, z = Codec.position(D, 0)
+	local dx, dy, dz = x - st.refX, y - st.refY, z - st.refZ
+	local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+	if st.teleT >= 0 then
+		if ts < st.teleT + 1 and dist > 8 then
+			return false
+		end
+		st.teleT = -1
+	end
+	local tc = Entities.TYPES[e.type] or {}
+	local dt = math.max(ts - st.refT, 0)
+	local ms = tc.maxSpeed
+	if ms and dist > ms * dt * 1.25 + (tc.speedSlack or 4) then
+		return false
+	end
+	local fn = tc.validate or impl.cfg.validate
+	if fn then
+		local qx, qy, qz, qw = Codec.quat(D, 0)
+		local vx, vy, vz = Codec.velocity(D, 0)
+		local cf = CFrame.new(x, y, z, qx, qy, qz, qw)
+		local ok, r = pcall(fn, e, cf, Vector3.new(vx, vy, vz), dt, CFrame.new(st.refX, st.refY, st.refZ))
+		if not ok then
+			task.spawn(error, r)
+			return false
+		end
+		if r == false then
+			return false
+		elseif typeof(r) == "CFrame" then
+			Codec.packCF(D, 0, r, vx, vy, vz, buffer.readu32(D, 28))
+		end
+	end
+	return true
+end
+
+local INGEST = buffer.create(32)
+
+local ingestRaw
+
+function Players.ingest(sender: any, b: any, now: number): number
+	local st = impl.stats
+	if impl.cfg.stats and st then
+		local c = os.clock()
+		local n = ingestRaw(sender, b, now)
+		st.cpu = (st.cpu or 0) + os.clock() - c
+		return n
+	end
+	return ingestRaw(sender, b, now)
+end
+
+function ingestRaw(sender: any, b: any, now: number): number
+	if typeof(b) ~= "buffer" then
+		stat("upJunk", 1)
+		return 0
+	end
+	local mb = miscBytes()
+	local rs = 21 + mb
+	local len = buffer.len(b)
+	if len < 4 + rs or (len - 4) % rs ~= 0 or (len - 4) // rs > MAX_RECORDS then
+		stat("upJunk", 1)
+		return 0
+	end
+	local bk = BUCKET[sender]
+	local burst = impl.cfg.uploadBurst or 120
+	local refill = (impl.cfg.rate or 30) * 2
+	if not bk then
+		bk = { tokens = burst, at = now }
+		BUCKET[sender] = bk
+	end
+	bk.tokens = math.min(burst, bk.tokens + (now - bk.at) * refill)
+	bk.at = now
+	if bk.tokens < 1 then
+		stat("upJunk", 1)
+		return 0
+	end
+	bk.tokens -= 1
+	stat("upPackets", 1)
+	stat("upBytes", len)
+	local ts = Players.unwrap(b, now)
+	if ts > now + 0.25 or ts < now - 2 then
+		stat("upStale", 1)
+		ts = now
+	elseif ts > now then
+		ts = now
+	end
+	local accepted = 0
+	local D = INGEST
+	for off = 4, len - rs, rs do
+		local slot = Players.decode(b, off, D, 0, mb)
+		local e = Entities.BYSLOT[slot]
+		local st = e and OWN[e]
+		if not e or not st or e.owner ~= sender or e.paused or e.destroyed then
+			stat("upRejected", 1)
+		elseif ts > st.t then
+			if validate(e, st, D, ts) then
+				buffer.copy(st.buf, 0, D, 0, 32)
+				local x, y, z = Codec.position(D, 0)
+				st.refX, st.refY, st.refZ, st.refT = x, y, z, ts
+				st.age += ((now - ts) - st.age) * (if st.has then 0.1 else 1)
+				st.t = ts
+				st.has = true
+				st.badT = -1
+				accepted += 1
+				pushShift(e, st)
+				if impl.setLive then
+					impl.setLive(e.slot, st.buf, ts)
+				end
+			else
+				stat("upRejected", 1)
+				if st.badT < 0 then
+					st.badT = ts
+				elseif ts - st.badT > 0.5 then
+					resync(e, st, ts)
+				end
+			end
+		end
+	end
+	return accepted
+end
+
+local function feed(_T: number)
+	local now = impl.serverTime()
+	local lead = impl.cfg.ownerLead or 0
+	local maxL = (impl.cfg.uploadGap or 0.25) + 0.1
+	for e, st in OWN do
+		if e.destroyed then
+			continue
+		end
+		local p = e.part
+		if st.has and not e.paused then
+			local D = st.buf
+			local x, y, z = Codec.position(D, 0)
+			local qx, qy, qz, qw = Codec.quat(D, 0)
+			local vx, vy, vz = Codec.velocity(D, 0)
+			local l = math.clamp(now - math.max(0, st.age - lead) - st.t, -0.05, maxL)
+			x, y, z = x + vx * l, y + vy * l, z + vz * l
+			impl.set(e, CFrame.new(x, y, z, qx, qy, qz, qw), Vector3.new(vx, vy, vz))
+			local m = buffer.readu32(D, 28)
+			if m ~= st.misc then
+				st.misc = m
+				impl.setState(e, m)
+			end
+		elseif p and p.Parent ~= nil then
+			impl.set(e, p.CFrame, p.AssemblyLinearVelocity)
+		end
+	end
+end
+
+local function serverAdded(e: Entity)
+	if e.owner then
+		if not OWN[e] then
+			OWN[e] = newOwned(e, impl.serverTime())
+		end
+	else
+		OWN[e] = nil
+		dropLive(e)
+	end
+end
+
+local function serverRemoved(e: Entity)
+	OWN[e] = nil
+end
+
+local function serverPaused(e: Entity, paused: boolean)
+	local st = OWN[e]
+	if st and not paused then
+		st.has = false
+		st.t = impl.serverTime()
+		resync(e, st, st.t)
+		dropLive(e)
+	end
+end
+
+local function serverTeleported(e: Entity, cf: CFrame)
+	local st = OWN[e]
+	if st then
+		local now = impl.serverTime()
+		local pos = cf.Position
+		st.refX, st.refY, st.refZ, st.refT = pos.X, pos.Y, pos.Z, now
+		st.teleT = now
+		st.has = false
+		st.t = now
+		pushShift(e, st)
+		dropLive(e)
+	end
+end
+
+local function timeShift(e: Entity): number
+	local st = OWN[e]
+	if not st or not st.has then
+		return 0
+	end
+	return math.max(0, st.age - (impl.cfg.ownerLead or 0))
+end
+
+local function spawnCharacter(player: Player, character: Model)
+	local root = character:WaitForChild("HumanoidRootPart", 10)
+	if not started or not root or character.Parent == nil or player.Character ~= character or player.Parent == nil then
+		return
+	end
+	local old = Entities.fromPlayer(player)
+	if old and old.model ~= character and old.type == "Player" then
+		Entities.despawn(old)
+	end
+	Entities.spawn("Player", character, { owner = player, player = player })
+end
+
+local function hookPlayer(player: Player)
+	if playerConns[player] then
+		return
+	end
+	local list = {}
+	playerConns[player] = list
+	table.insert(list, player.CharacterAdded:Connect(function(character)
+		spawnCharacter(player, character)
+	end))
+	table.insert(list, player.CharacterRemoving:Connect(function(character)
+		local e = Entities.fromModel(character)
+		if e then
+			Entities.despawn(e)
+		end
+	end))
+	local character = player.Character
+	if character then
+		task.spawn(spawnCharacter, player, character)
+	end
+end
+
+local function unhookPlayer(player: Player)
+	local list = playerConns[player]
+	if list then
+		for _, cn in list do
+			cn:Disconnect()
+		end
+		playerConns[player] = nil
+	end
+	BUCKET[player] = nil
+	for _, e in Entities.all() do
+		if e.owner == player or e.player == player then
+			Entities.despawn(e)
+		end
+	end
+end
+
+local function clientRate(): number
+	if impl.timing then
+		local _, _, _, _, _, r = impl.timing()
+		if r then
+			return r
+		end
+	end
+	local folder = remotes and remotes.Up.Parent
+	local r = folder and folder:GetAttribute("QuantaRate")
+	return if type(r) == "number" and r > 0 then r else 30
+end
+
+local uploadRaw
+
+local function upload(dt: number)
+	local st = impl.stats
+	if impl.cfg.stats and st then
+		local c = os.clock()
+		uploadRaw(dt)
+		st.cpu = (st.cpu or 0) + os.clock() - c
+		return
+	end
+	uploadRaw(dt)
+end
+
+local function fresh(e: Entity, cf: CFrame, vel: Vector3, m: number, now: number, eps: number, turn: number, gap: number): boolean
+	local L = LAST[e]
+	if not L then
+		L = table.create(12, 0)
+		L[8] = -math.huge
+		LAST[e] = L
+	end
+	local dt = now - L[8]
+	local p = cf.Position
+	if dt < gap and m == L[9] then
+		local ex = p.X - (L[1] + L[4] * dt)
+		local ey = p.Y - (L[2] + L[5] * dt)
+		local ez = p.Z - (L[3] + L[6] * dt)
+		if ex * ex + ey * ey + ez * ez < eps * eps then
+			local lk = L[7]
+			if typeof(lk) == "CFrame" and cf.LookVector:Dot(lk.LookVector) > turn and cf.UpVector:Dot(lk.UpVector) > turn then
+				if L[10] == 0 then
+					return false
+				end
+				L[10] = 0
+			else
+				L[10] = 1
+			end
+		else
+			L[10] = 1
+		end
+	else
+		L[10] = if dt < gap then 1 else 0
+	end
+	L[1], L[2], L[3] = p.X, p.Y, p.Z
+	L[4], L[5], L[6] = vel.X, vel.Y, vel.Z
+	L[7] = cf
+	L[8] = now
+	L[9] = m
+	return true
+end
+
+local SEND: { Entity } = {}
+
+function uploadRaw(dt: number)
+	if not remotes then
+		return
+	end
+	local step = 1 / clientRate()
+	acc += dt
+	if acc < step then
+		return
+	end
+	acc -= step
+	if acc > step then
+		acc = 0
+	end
+	local cfg = impl.cfg
+	local eps = cfg.uploadEps or 0.05
+	local turn = math.cos(cfg.uploadTurn or 0.03)
+	local gap = cfg.uploadGap or 0.25
+	local now = impl.serverTime()
+	local n = 0
+	table.clear(SEND)
+	for e in MINE do
+		if n >= MAX_RECORDS or e.paused or e.destroyed or e.slot < 0 then
+			continue
+		end
+		local cf, v = SETCF[e], SETV[e]
+		if not cf then
+			local p = e.part
+			if not p or p.Parent == nil then
+				continue
+			end
+			cf = p.CFrame
+			v = p.AssemblyLinearVelocity
+		end
+		local vel = v or Vector3.zero
+		if eps > 0 and not fresh(e, cf, vel, MISCC[e] or 0, now, eps, turn, gap) then
+			continue
+		end
+		n += 1
+		SEND[n] = e
+		Codec.packCF(SCRATCH, (n - 1) * 32, cf, vel.X, vel.Y, vel.Z, MISCC[e] or 0)
+	end
+	if n == 0 then
+		return
+	end
+	local mb = miscBytes()
+	local size = 4 + n * (21 + mb)
+	local out = POOL[size]
+	if not out then
+		out = buffer.create(size)
+		POOL[size] = out
+	end
+	seq = (seq + 1) % 256
+	Players.header(out, seq, now)
+	local off = 4
+	for k = 1, n do
+		off = Players.encode(out, off, SEND[k].slot, SCRATCH, (k - 1) * 32, mb)
+	end
+	remotes.Up:FireServer(out)
+	stat("upPackets", 1)
+	stat("upBytes", off)
+end
+
+local function clientAdded(e: Entity)
+	if localPlayer and e.owner == localPlayer then
+		MINE[e] = true
+	else
+		MINE[e] = nil
+	end
+end
+
+local function clientRemoved(e: Entity)
+	MINE[e] = nil
+	SETCF[e] = nil
+	SETV[e] = nil
+	MISCC[e] = nil
+	LAST[e] = nil
+end
+
+function Players.bind(core: any)
+	impl = core
+	if IS_SERVER then
+		Entities.bind(core, {
+			added = serverAdded,
+			removed = serverRemoved,
+			paused = serverPaused,
+			teleported = serverTeleported,
+			tick = feed,
+			timeShift = if core.setTimeShift then nil else timeShift,
+		})
+	else
+		Entities.bind(core, {
+			added = clientAdded,
+			removed = clientRemoved,
+		})
+	end
+end
+
+function Players.set(e: Entity, cf: CFrame, v: Vector3?)
+	assert(MINE[e], "Quanta.Set on the client needs an entity owned by this client")
+	SETCF[e] = cf
+	SETV[e] = v or Vector3.zero
+end
+
+function Players.setState(e: Entity, bits: number)
+	assert(MINE[e], "Quanta.SetState on the client needs an entity owned by this client")
+	MISCC[e] = bits
+end
+
+function Players.isMine(e: Entity): boolean
+	return MINE[e] == true
+end
+
+function Players.getState(e: Entity): number
+	return MISCC[e] or 0
+end
+
+function Players.start()
+	if started then
+		return
+	end
+	started = true
+	if IS_SERVER then
+		remotes = Remotes.get()
+		table.insert(conns, remotes.Up.OnServerEvent:Connect(function(player, b)
+			Players.ingest(player, b, impl.serverTime())
+		end))
+		if impl.cfg.players ~= false then
+			table.insert(conns, PlayerService.PlayerAdded:Connect(hookPlayer))
+			for _, player in PlayerService:GetPlayers() do
+				hookPlayer(player)
+			end
+		end
+		table.insert(conns, PlayerService.PlayerRemoving:Connect(unhookPlayer))
+	else
+		table.insert(conns, RunService.PostSimulation:Connect(upload))
+		task.spawn(function()
+			local r = Remotes.get()
+			if started then
+				remotes = r
+			end
+		end)
+	end
+end
+
+function Players.stop()
+	if not started then
+		return
+	end
+	started = false
+	for _, cn in conns do
+		cn:Disconnect()
+	end
+	table.clear(conns)
+	for player in playerConns do
+		local list = playerConns[player]
+		for _, cn in list do
+			cn:Disconnect()
+		end
+	end
+	table.clear(playerConns)
+	table.clear(OWN)
+	table.clear(BUCKET)
+	table.clear(MINE)
+	table.clear(SETCF)
+	table.clear(SETV)
+	table.clear(MISCC)
+	table.clear(POOL)
+	acc, seq = 0, 0
+	remotes = nil
+end
+
+return Players
+]])
+writeScript(quantaPkg, "ModuleScript", "Remotes", [[local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local NAMES = {
+	Snap = "UnreliableRemoteEvent",
+	Ack = "UnreliableRemoteEvent",
+	Ping = "UnreliableRemoteEvent",
+	Ready = "RemoteEvent",
+	Init = "RemoteEvent",
+	Spawn = "RemoteEvent",
+	Despawn = "RemoteEvent",
+	Cull = "RemoteEvent",
+	Up = "UnreliableRemoteEvent",
+	Ent = "RemoteEvent",
+}
+
+local Remotes = {}
+
+function Remotes.get()
+	if RunService:IsServer() then
+		local folder = ReplicatedStorage:FindFirstChild("QuantaRemotes")
+		if not folder then
+			folder = Instance.new("Folder")
+			folder.Name = "QuantaRemotes"
+			folder.Parent = ReplicatedStorage
+		end
+		for key, class in NAMES do
+			local name = "Quanta_" .. key
+			local remote = folder:FindFirstChild(name)
+			if not remote then
+				remote = Instance.new(class)
+				remote.Name = name
+				remote.Parent = folder
+			end
+			Remotes[key] = remote
+		end
+	else
+		local folder = ReplicatedStorage:WaitForChild("QuantaRemotes")
+		for key in NAMES do
+			Remotes[key] = folder:WaitForChild("Quanta_" .. key)
+		end
+	end
+	return Remotes
+end
+
+return Remotes
+]])
+writeScript(quantaPkg, "ModuleScript", "Server", [[--!native
+--!optimize 2
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local Codec = require(script.Parent.Codec)
+local Fields = require(script.Parent.Fields)
+local Remotes = require(script.Parent.Remotes)
+
+local writeFull = Codec.writeFull
+local writeDelta = Codec.writeDelta
+local writePrefix = Codec.writePrefix
+local writeBody = Codec.writeBody
+local copyBits = Codec.copyBits
+local canon = Codec.canon
+local packCF = Codec.packCF
+local encodeTick = Codec.encodeTick
+local encodeTick0 = Codec.encodeTick0
+local encodeRows = Codec.encodeRows
+local pose = Codec.pose
+local extrap = Codec.extrap
+local extrapR = Codec.extrapR
+
+local RING = 64
+local WINDOW = 32
+local STRIDE = Codec.STRIDE
+local TU = Codec.TUNITS
+local PS = Codec.POS_SCALE
+local MAXREC = 1024
+local MISC_MASK = 2 ^ Codec.MISC_BITS
+local MOVE = Enum.BulkMoveMode.FireCFrameChanged
+
+local Server = {
+	cfg = {
+		rate = Codec.RATE,
+		slots = 128,
+		budget = 900,
+		near = 150,
+		mid = 400,
+		far = 1000,
+		simulateLoss = 0,
+		stats = false,
+		reuseDelay = 3,
+		pool = true,
+		focus = nil,
+		shareSlack = 9,
+		shareMin = 3,
+		ownerSkip = false,
+		cullEvents = false,
+		cullMargin = 1.1,
+	},
+	stats = {
+		cpu = 0,
+		bytes = 0,
+		packets = 0,
+		ticks = 0,
+		records = 0,
+		keyframes = 0,
+		deferred = 0,
+		acks = 0,
+		fast = 0,
+		uni = 0,
+	},
+}
+
+local cfg = Server.cfg
+local stats = Server.stats
+
+local rate, cap
+local t0 = 0
+local started = false
+local statsOn = false
+local conns = {}
+local remotes
+
+local H, HT, TT, TTT
+local BODY, CKEY, CBITS, KT, K1, KC
+local HC = {}
+local NSH = 0
+local SHH, SHN, SHS, SHO = {}, {}, {}, {}
+local ACCSZ = table.create(MAXREC, 0)
+local CUR = 0
+local BODYSZ = 48
+local GA = buffer.create(2 * STRIDE)
+local KEY, KIND, TAG, SRC, CF, VX, VY, VZ, LX, LY, LZ, LTM, SETN, MISC, USED, FREEAT
+local GCF, GV, CIX, MB, SZB, GLS
+local PAUSED, OWN, DIV, PRW, ROOT, RWT, TSH, RULE, LIVE, LIVET
+local NDIV = 0
+local SHON = false
+local RWP, RWC, RWO, RWM = {}, {}, {}, {}
+local AV = 0
+local GSUM = 0
+local GLT = -1
+local MAXS = 0
+local AGEC = table.create(32, 0)
+local ANCA = table.create(32, 0)
+local SHC, SHCN, SHKY, SHF, SHOUT, SHPOOL = {}, {}, {}, {}, {}, {}
+local ACT = {}
+local NACT = 0
+local slotOf = {}
+local clients = {}
+local clientList = {}
+local PKT = buffer.create(4096)
+local POOL = {}
+local SORT = {}
+local SORTPR
+local lastT = -1
+local tickHook
+
+local function byPriority(a, b)
+	return SORTPR[a + 1] > SORTPR[b + 1]
+end
+
+local function rebuildActive()
+	table.clear(ACT)
+	NACT = 0
+	AV += 1
+	GSUM = 0
+	MAXS = 0
+	for s = 0, cap - 1 do
+		if USED[s + 1] and not PAUSED[s + 1] then
+			NACT += 1
+			ACT[NACT] = s
+			GSUM += GLS[s + 1]
+			MAXS = s + 1
+		end
+	end
+end
+
+local function newClient(player)
+	local n = cap * RING
+	local RK = buffer.create(n)
+	local nown = 0
+	for j = 1, cap do
+		if OWN[j] == player then
+			nown += 1
+		end
+	end
+	local HID = table.create(cap, false)
+	local nhid = 0
+	for j = 1, cap do
+		local r = RULE[j]
+		if r and r(player) == false then
+			HID[j] = true
+			nhid += 1
+		end
+	end
+	return {
+		player = player,
+		nown = nown,
+		HID = HID,
+		nhid = nhid,
+		bytes = 0,
+		CUL = table.create(cap, false),
+		RK = RK,
+		RKS = table.create(RING, RK),
+		RTAG = table.create(RING, -1),
+		ACKT = table.create(RING, -1),
+		UNI = table.create(RING, -1),
+		UAV = table.create(RING, -1),
+		d0 = 0,
+		uni = false,
+		flat = false,
+		anc = -1,
+		AT = table.create(cap, -1),
+		PR = table.create(cap, 0),
+		KS = table.create(cap, 0),
+		CAND = table.create(MAXREC, 0),
+		SIG = table.create(MAXREC, 0),
+		nc = 0,
+		hash = 0,
+		SQT = table.create(64, -1),
+		SQN = table.create(64, -1),
+		SQA = table.create(64, true),
+		seq = 0,
+		lastAck = -1,
+		af = -1,
+		am = 0,
+	}
+end
+
+local function focusOf(c)
+	local f = cfg.focus
+	if f then
+		local p = f(c.player)
+		if p then
+			return p.X, p.Y, p.Z
+		end
+		return nil
+	end
+	local ch = c.player.Character
+	local pp = ch and ch.PrimaryPart
+	if pp then
+		local p = pp.Position
+		return p.X, p.Y, p.Z
+	end
+	return nil
+end
+
+local function sample(T, now)
+	local ti = T % RING
+	for i = 1, NACT do
+		local s = ACT[i]
+		local j = s + 1
+		local src = SRC[j]
+		local cf, vx, vy, vz
+		if src then
+			cf = src.CFrame
+			if src.Anchored then
+				local px, py, pz = cf.X, cf.Y, cf.Z
+				local lt = LTM[j]
+				if lt >= 0 and now > lt then
+					local inv = 1 / (now - lt)
+					vx, vy, vz = (px - LX[j]) * inv, (py - LY[j]) * inv, (pz - LZ[j]) * inv
+				else
+					vx, vy, vz = 0, 0, 0
+				end
+				LX[j], LY[j], LZ[j], LTM[j] = px, py, pz, now
+			else
+				local v = src.AssemblyLinearVelocity
+				vx, vy, vz = v.X, v.Y, v.Z
+			end
+		else
+			cf = CF[j]
+			if SETN[j] then
+				vx, vy, vz = VX[j], VY[j], VZ[j]
+				SETN[j] = false
+			else
+				vx, vy, vz = 0, 0, 0
+			end
+		end
+		local h = s * RING + ti
+		packCF(H, h * STRIDE, cf, vx, vy, vz, MISC[j])
+		HT[h + 1] = T
+	end
+end
+
+local function baseOf(c, s, j, T)
+	local RKS, ACKT, AT = c.RKS, c.ACKT, c.AT
+	local lo = T - WINDOW + 1
+	local a0 = AT[j]
+	if a0 > lo then
+		lo = a0
+	end
+	for t = c.lastAck, lo, -1 do
+		local r = t % RING
+		if ACKT[r + 1] == t and buffer.readu8(RKS[r + 1], r * cap + s) > 0 then
+			AT[j] = t
+			return t
+		end
+	end
+	return -1
+end
+
+local function selectClient(c, T, multi, ci, tci)
+	local PR, KS, CAND = c.PR, c.KS, c.CAND
+	local fx, fy, fz = focusOf(c)
+	local ncand = 0
+	local nk = 0
+	local own = if c.nown > 0 and (not SHON or cfg.ownerSkip) then c.player else nil
+	local hid = if c.nhid > 0 then c.HID else nil
+	local flat = multi and not fx and not own and not hid and NDIV == 0 and NACT <= MAXREC and 8 + GSUM <= cfg.budget
+	c.flat = flat
+	c.uni = false
+	if flat then
+		ncand = NACT
+	else
+		local n1, n2, n3 = cfg.near * cfg.near, cfg.mid * cfg.mid, cfg.far * cfg.far
+		local CUL = if cfg.cullEvents and fx then c.CUL else nil
+		local n4 = n3 * cfg.cullMargin * cfg.cullMargin
+		local est = 8
+		for i = 1, NACT do
+			local s = ACT[i]
+			local j = s + 1
+			if NDIV > 0 then
+				local dv = DIV[j]
+				if dv > 1 and T % dv ~= s % dv then
+					continue
+				end
+			end
+			if own and OWN[j] == own then
+				continue
+			end
+			if hid and hid[j] then
+				continue
+			end
+			local w, k = PRW[j], 0
+			if fx and HT[s * RING + ci + 1] == tci then
+				local so = (s * RING + ci) * STRIDE
+				local dx = buffer.readi32(H, so) / PS - fx
+				local dy = buffer.readi32(H, so + 4) / PS - fy
+				local dz = buffer.readi32(H, so + 8) / PS - fz
+				local d2 = dx * dx + dy * dy + dz * dz
+				if d2 < n1 then
+					k = 0
+				elseif d2 < n2 then
+					w, k = w * 0.5, 1
+				elseif d2 < n3 then
+					w, k = w * 0.25, 2
+				else
+					w = 0
+				end
+				if CUL then
+					if CUL[j] then
+						if d2 < n3 then
+							CUL[j] = false
+							remotes.Cull:FireClient(c.player, s, false)
+						else
+							w = 0
+						end
+					elseif w == 0 then
+						if d2 >= n4 then
+							CUL[j] = true
+							remotes.Cull:FireClient(c.player, s, true)
+						else
+							w, k = PRW[j] * 0.25, 2
+						end
+					end
+				end
+			end
+			if w > 0 then
+				local p = PR[j] + w
+				PR[j] = p
+				if p >= 1 and ncand < MAXREC then
+					ncand += 1
+					CAND[ncand] = s
+					KS[j] = k
+					est += GLS[j]
+					if k > 0 then
+						nk += 1
+					end
+				end
+			end
+		end
+		if ncand == 0 then
+			c.nc = 0
+			return
+		end
+		local budget = cfg.budget
+		if est > budget then
+			table.clear(SORT)
+			for i = 1, ncand do
+				SORT[i] = CAND[i]
+			end
+			SORTPR = PR
+			table.sort(SORT, byPriority)
+			local sum, m = 8, 0
+			for i = 1, ncand do
+				local sz = GLS[SORT[i] + 1]
+				if sum + sz > budget and m > 0 then
+					break
+				end
+				sum += sz
+				m += 1
+			end
+			for i = m + 1, ncand do
+				SORT[i] = nil
+			end
+			table.sort(SORT)
+			for i = 1, m do
+				CAND[i] = SORT[i]
+			end
+			if statsOn then
+				stats.deferred += ncand - m
+			end
+			ncand = m
+			nk += 1
+		end
+	end
+	c.nc = ncand
+	if multi then
+		local RKS, SIG = c.RKS, c.SIG
+		local la = c.lastAck
+		local bt = -1
+		local cm = c.anc
+		if cm >= 0 and la >= cm and c.ACKT[cm % RING + 1] == cm then
+			bt = cm
+		elseif la >= 0 and T > la and T - la < WINDOW then
+			bt = la
+		end
+		local d0 = if bt >= 0 then T - bt else 0
+		c.d0 = d0
+		if bt >= 0 and nk == 0 and ncand == NACT then
+			local r = bt % RING + 1
+			if c.UNI[r] == bt and c.UAV[r] == AV then
+				c.uni = true
+				local h = -1 - d0
+				c.hash = h
+				HC[h] = (HC[h] or 0) + 1
+				return
+			end
+		end
+		if flat then
+			table.move(ACT, 1, NACT, 1, CAND)
+		end
+		local mrow = (bt % RING) * cap
+		local MR = RKS[bt % RING + 1]
+		local h = ncand + d0 * 4096
+		for i = 1, ncand do
+			local s = CAND[i]
+			local j = s + 1
+			local key = 0
+			local e = mrow + s
+			local kr = if bt >= 0 then buffer.readu8(MR, e) else 0
+			if kr > 0 then
+				key = d0 * 16 + kr * 4 - 4 + (if flat then 0 else KS[j])
+			else
+				local a = baseOf(c, s, j, T)
+				if a >= 0 and a < T then
+					local r = a % RING
+					key = (T - a) * 16 + buffer.readu8(RKS[r + 1], r * cap + s) * 4 - 4 + (if flat then 0 else KS[j])
+				end
+			end
+			if key > 0 then
+				if KT[j] ~= T then
+					KT[j] = T
+					K1[j] = key
+					KC[j] = 1
+				elseif K1[j] == key then
+					KC[j] += 1
+				end
+			end
+			local sg = s * 1024 + key
+			SIG[i] = sg
+			h = bit32.bxor(bit32.lrotate(h, 7), sg)
+		end
+		c.hash = h
+		HC[h] = (HC[h] or 0) + 1
+	end
+end
+
+local function pooled(off)
+	if cfg.pool then
+		local out = POOL[off]
+		if not out then
+			out = buffer.create(off)
+			POOL[off] = out
+		end
+		return out
+	end
+	return buffer.create(off)
+end
+
+local function emitClient(c, T, st, toff, multi)
+	local ncand = c.nc
+	if ncand == 0 then
+		return
+	end
+	local PR, RK, CAND, SIG = c.PR, c.RK, c.CAND, c.SIG
+	local RKS = c.RKS
+	local seq = c.seq
+	local q = seq % 64
+	local d0 = c.d0
+	local ti = T % RING
+	local row = ti * cap
+	local uni = c.uni
+	local count = 0
+	local keys = 0
+	local full = false
+	local out, off
+	local hash = c.hash
+	local share = multi and HC[hash] > 1
+	local hit = 0
+	if share then
+		for e = 1, NSH do
+			if SHH[e] == hash and SHN[e] == ncand + d0 * 65536 then
+				if uni then
+					hit = e
+					break
+				end
+				local ES = SHS[e]
+				local same = true
+				for i = 1, ncand do
+					if ES[i] ~= SIG[i] then
+						same = false
+						break
+					end
+				end
+				if same then
+					hit = e
+					break
+				end
+			end
+		end
+	end
+	if hit > 0 then
+		local L = SHC[hit]
+		count = SHCN[hit]
+		keys = SHKY[hit]
+		full = SHF[hit]
+		local LR = L.RK
+		RKS[ti + 1] = LR
+		local flat = c.flat
+		if not flat or count < ncand then
+			for i = 1, NACT do
+				local s = ACT[i]
+				if buffer.readu8(LR, row + s) > 0 then
+					if not flat then
+						PR[s + 1] = 0
+					end
+				elseif flat then
+					PR[s + 1] += 1
+				end
+			end
+			if statsOn then
+				stats.deferred += ncand - count
+			end
+		end
+		off = SHO[hit]
+		out = SHOUT[hit]
+		buffer.writeu16(out, 0, seq % 65536)
+	else
+		local budget = cfg.budget
+		local b = PKT
+		local acc, n = 0, 0
+		off = 8
+		RKS[ti + 1] = RK
+		local flat = c.flat
+		if uni then
+			local bi = (T - d0) % RING
+			off, acc, n, count = encodeRows(b, off, acc, n, H, RING, ti, bi, st - TT[bi + 1], NACT, ACT, d0, budget, SZB)
+			full = count == NACT
+			local fresh = GLT ~= T
+			GLT = T
+			if full then
+				buffer.fill(RK, row, 1, MAXS)
+				if fresh or not flat then
+					for i = 1, NACT do
+						local s = ACT[i]
+						PR[s + 1] = 0
+						if fresh then
+							local v = buffer.readu16(SZB, i * 2 - 2) / 8
+							GSUM += v - GLS[s + 1]
+							GLS[s + 1] = v
+						end
+					end
+				end
+			else
+				buffer.fill(RK, row, 0, MAXS)
+				for i = 1, NACT do
+					local bits = buffer.readu16(SZB, i * 2 - 2)
+					local s = ACT[i]
+					if bits > 0 then
+						buffer.writeu8(RK, row + s, 1)
+						PR[s + 1] = 0
+						local v = bits / 8
+						GSUM += v - GLS[s + 1]
+						GLS[s + 1] = v
+					elseif flat then
+						PR[s + 1] += 1
+					end
+				end
+			end
+			if statsOn then
+				stats.deferred += ncand - count
+				stats.uni += 1
+			end
+		else
+			buffer.fill(RK, row, 0, MAXS)
+			local prev = -1
+			local nkk = 0
+			for i = 1, ncand do
+				local s = CAND[i]
+				local j = s + 1
+				local base = s * RING
+				local so = (base + ti) * STRIDE
+				local key = SIG[i] % 1024
+				local d = key // 16
+				local o0, a0, n0 = off, acc, n
+				local k = 0
+				if d == 0 then
+					off, acc, n = writeFull(b, off, acc, n, s - prev - 1, d0, H, so)
+				else
+					k = key % 4
+					local kb = (key // 4) % 4
+					local bi = (T - d) % RING
+					local bo = (base + bi) * STRIDE
+					if multi and KC[j] > HC[hash] and KT[j] == T and K1[j] == key then
+						off, acc, n = writePrefix(b, off, acc, n, s - prev - 1, d, d0)
+						local bb = s * BODYSZ
+						local ck = T * 1024 + key
+						if CKEY[j] ~= ck then
+							local bo2, ba, bn = writeBody(BODY, bb, 0, 0, H, so, H, bo, kb, st - TT[bi + 1], k)
+							if bn > 0 then
+								buffer.writeu32(BODY, bo2, ba)
+							end
+							CKEY[j] = ck
+							CBITS[j] = (bo2 - bb) * 8 + bn
+						end
+						off, acc, n = copyBits(b, off, acc, n, BODY, bb * 8, CBITS[j])
+					else
+						off, acc, n = writeDelta(b, off, acc, n, s - prev - 1, d, d0, H, so, H, bo, kb, st - TT[bi + 1], k)
+					end
+				end
+				if off + (n + 7) // 8 > budget then
+					off, acc, n = o0, a0, n0
+					if flat then
+						PR[j] += 1
+					end
+					if statsOn then
+						stats.deferred += 1
+					end
+				else
+					buffer.writeu8(RK, row + s, k + 1)
+					count += 1
+					prev = s
+					PR[j] = 0
+					local v = ((off - o0) * 8 + n - n0) / 8
+					GSUM += v - GLS[j]
+					GLS[j] = v
+					if d == 0 then
+						keys += 1
+					end
+					if k > 0 then
+						nkk += 1
+					end
+				end
+			end
+			full = count == NACT and nkk == 0
+		end
+		if count == 0 then
+			return
+		end
+		if n > 0 then
+			buffer.writeu32(b, off, acc)
+			off += (n + 7) // 8
+		end
+		buffer.writeu16(b, 0, seq % 65536)
+		buffer.writeu16(b, 2, T % 65536)
+		buffer.writeu16(b, 4, toff)
+		buffer.writeu16(b, 6, count + d0 * 2048)
+		if share then
+			NSH += 1
+			local e = NSH
+			local pk = e * 4096 + off
+			out = if cfg.pool then SHPOOL[pk] else nil
+			if not out then
+				out = buffer.create(off)
+				if cfg.pool then
+					SHPOOL[pk] = out
+				end
+			end
+			buffer.copy(out, 0, b, 0, off)
+			SHOUT[e] = out
+			SHH[e] = hash
+			SHN[e] = ncand + d0 * 65536
+			local ES = SHS[e]
+			if not ES then
+				ES = table.create(MAXREC, 0)
+				SHS[e] = ES
+			end
+			if not uni then
+				table.move(SIG, 1, ncand, 1, ES)
+			end
+			SHO[e] = off
+			SHC[e] = c
+			SHCN[e] = count
+			SHKY[e] = keys
+			SHF[e] = full
+		else
+			out = pooled(off)
+			buffer.copy(out, 0, b, 0, off)
+		end
+	end
+	local qi = q + 1
+	c.SQT[qi] = T
+	c.SQN[qi] = seq
+	c.SQA[qi] = false
+	c.UNI[ti + 1] = if full then T else -1
+	c.UAV[ti + 1] = AV
+	c.RTAG[ti + 1] = T
+	c.seq = seq + 1
+	c.bytes += off
+	remotes.Snap:FireClient(c.player, out)
+	if statsOn then
+		stats.bytes += off
+		stats.packets += 1
+		stats.records += count
+		stats.keyframes += keys
+	end
+end
+
+local function batchClient(c, T, st, toff, now)
+	local ncand = c.nc
+	local PR, RK, KS, CAND = c.PR, c.RK, c.KS, c.CAND
+	local RKS = c.RKS
+	local seq = c.seq
+	local q = seq % 64
+	local d0 = 0
+	local la = c.lastAck
+	if la >= 0 and T > la and T - la < WINDOW then
+		d0 = T - la
+	end
+	local ti = T % RING
+	local row = ti * cap
+	local lrow = (la % RING) * cap
+	buffer.fill(RK, row, 0, MAXS)
+	RKS[ti + 1] = RK
+	c.RTAG[ti + 1] = T
+	local LRK = RKS[la % RING + 1]
+	local common = true
+	local nk = 0
+	local ci = 1
+	local nx = if ncand > 0 then CAND[1] else -1
+	for i = 1, NACT do
+		local s = ACT[i]
+		local j = s + 1
+		local src = SRC[j]
+		local cf, vx, vy, vz
+		if src then
+			cf = src.CFrame
+			if src.Anchored then
+				local px, py, pz = cf.X, cf.Y, cf.Z
+				local lt = LTM[j]
+				if lt >= 0 and now > lt then
+					local inv = 1 / (now - lt)
+					vx, vy, vz = (px - LX[j]) * inv, (py - LY[j]) * inv, (pz - LZ[j]) * inv
+				else
+					vx, vy, vz = 0, 0, 0
+				end
+				LX[j], LY[j], LZ[j], LTM[j] = px, py, pz, now
+			else
+				local v = src.AssemblyLinearVelocity
+				vx, vy, vz = v.X, v.Y, v.Z
+			end
+		else
+			cf = CF[j]
+			if SETN[j] then
+				vx, vy, vz = VX[j], VY[j], VZ[j]
+				SETN[j] = false
+			else
+				vx, vy, vz = 0, 0, 0
+			end
+		end
+		GCF[j] = cf
+		local v3 = s * 3
+		GV[v3 + 1], GV[v3 + 2], GV[v3 + 3] = vx, vy, vz
+		local base = s * RING
+		HT[base + ti + 1] = T
+		local meta = 0
+		if s == nx then
+			CIX[ci] = i
+			ci += 1
+			nx = if ci <= ncand then CAND[ci] else -1
+			local a = la
+			if d0 == 0 or buffer.readu8(LRK, lrow + s) == 0 then
+				a = baseOf(c, s, j, T)
+			end
+			local d = 0
+			if a >= 0 then
+				d = T - a
+				if d <= 0 or d >= WINDOW then
+					d = 0
+				end
+			end
+			if d == 0 then
+				meta = 1
+				common = false
+			else
+				local bi = a % RING
+				local kb = buffer.readu8(RKS[bi + 1], bi * cap + s) - 1
+				local k = KS[j]
+				if k > 0 then
+					nk += 1
+				end
+				meta = 1 + d * 2 + bi * 64 + kb * 4096 + k * 16384
+				if d ~= d0 or kb ~= 0 or k ~= 0 then
+					common = false
+				end
+			end
+		end
+		buffer.writeu32(MB, i * 4 - 4, meta)
+	end
+	local budget = cfg.budget
+	local b = PKT
+	local off, acc, n
+	if common and ncand > 0 then
+		local bi = (T - d0) % RING
+		off, acc, n = encodeTick0(b, 8, 0, 0, H, RING, ti, bi, st - TT[bi + 1], NACT, ACT, GCF, GV, 1, MISC, MB, d0, budget, SZB)
+		if statsOn then
+			stats.fast += 1
+		end
+	else
+		off, acc, n = encodeTick(b, 8, 0, 0, H, RING, ti, NACT, ACT, GCF, GV, 1, MISC, MB, TT, st, d0, budget, SZB)
+	end
+	local count = 0
+	local keys = 0
+	for m = 1, ncand do
+		local i = CIX[m]
+		local s = ACT[i]
+		local j = s + 1
+		local bits = buffer.readu16(SZB, i * 2 - 2)
+		if bits == 0 then
+			if statsOn then
+				stats.deferred += 1
+			end
+		else
+			local meta = buffer.readu32(MB, i * 4 - 4)
+			buffer.writeu8(RK, row + s, bit32.extract(meta, 14, 2) + 1)
+			count += 1
+			PR[j] = 0
+			local v = bits / 8
+			GSUM += v - GLS[j]
+			GLS[j] = v
+			if meta == 1 then
+				keys += 1
+			end
+		end
+	end
+	if count == 0 then
+		return
+	end
+	if n > 0 then
+		buffer.writeu32(b, off, acc)
+		off += (n + 7) // 8
+	end
+	buffer.writeu16(b, 0, seq % 65536)
+	buffer.writeu16(b, 2, T % 65536)
+	buffer.writeu16(b, 4, toff)
+	buffer.writeu16(b, 6, count + d0 * 2048)
+	local out = pooled(off)
+	buffer.copy(out, 0, b, 0, off)
+	local qi = q + 1
+	c.SQT[qi] = T
+	c.SQN[qi] = seq
+	c.SQA[qi] = false
+	c.UNI[ti + 1] = if count == NACT and nk == 0 then T else -1
+	c.UAV[ti + 1] = AV
+	c.seq = seq + 1
+	c.bytes += off
+	remotes.Snap:FireClient(c.player, out)
+	if statsOn then
+		stats.bytes += off
+		stats.packets += 1
+		stats.records += count
+		stats.keyframes += keys
+	end
+end
+
+local function tick()
+	local now = os.clock()
+	local T = (now - t0) * rate // 1
+	if T <= lastT then
+		return
+	end
+	local pT = lastT
+	lastT = T
+	if tickHook then
+		tickHook(T)
+	end
+	local nominal = (T * TU) // rate
+	local toff = math.clamp(math.round((now - t0) * TU) - nominal, 0, 65535)
+	local st = nominal + toff
+	local ti = T % RING + 1
+	TT[ti] = st
+	TTT[ti] = T
+	CUR = T % RING
+	local nc = #clientList
+	if nc == 1 then
+		local c = clientList[1]
+		selectClient(c, T, false, if pT >= 0 then pT % RING else 0, pT)
+		batchClient(c, T, st, toff, now)
+	else
+		sample(T, now)
+	end
+	SHON = false
+	if nc > 1 then
+		local slack = cfg.shareSlack
+		SHON = slack >= 0 and nc >= cfg.shareMin
+		if SHON then
+			for x = 1, WINDOW do
+				AGEC[x] = 0
+			end
+			for i = 1, nc do
+				local la = clientList[i].lastAck
+				if la >= 0 and T - la < WINDOW then
+					AGEC[T - la] += 1
+				end
+			end
+			local x = 1
+			while x < WINDOW do
+				if AGEC[x] > 0 then
+					local top = math.min(x + slack, WINDOW - 1)
+					local hi = x
+					for y = x, top do
+						if AGEC[y] > 0 then
+							hi = y
+						end
+					end
+					for y = x, top do
+						ANCA[y] = hi
+					end
+					x = top + 1
+				else
+					x += 1
+				end
+			end
+			for i = 1, nc do
+				local c = clientList[i]
+				local la = c.lastAck
+				c.anc = if la >= 0 and T - la < WINDOW then T - ANCA[T - la] else -1
+			end
+		else
+			for i = 1, nc do
+				clientList[i].anc = -1
+			end
+		end
+		table.clear(HC)
+		NSH = 0
+		for i = 1, nc do
+			selectClient(clientList[i], T, true, CUR, T)
+		end
+		for i = 1, nc do
+			emitClient(clientList[i], T, st, toff, true)
+		end
+	end
+	if statsOn then
+		stats.ticks += 1
+		stats.cpu += os.clock() - now
+	end
+end
+
+local function onAck(player, b)
+	local c0 = os.clock()
+	local c = clients[player]
+	if not c or typeof(b) ~= "buffer" or buffer.len(b) < 6 then
+		return
+	end
+	local da = cfg.simulateLoss
+	if da > 0 and math.random() < da then
+		return
+	end
+	local s16 = buffer.readu16(b, 0)
+	local mask = buffer.readu32(b, 2)
+	local last = c.seq - 1
+	if last < 0 then
+		return
+	end
+	local full = last - (last - s16) % 65536
+	local SQT, SQN, SQA, ACKT = c.SQT, c.SQN, c.SQA, c.ACKT
+	local la = c.lastAck
+	local af = c.af
+	local sh = full - af
+	local rem = mask
+	local i = 0
+	local go = true
+	if sh >= 0 then
+		local kn = 0
+		if sh == 0 then
+			kn = c.am
+		elseif sh <= 32 then
+			kn = bit32.bor(bit32.lshift(c.am, sh), bit32.lshift(1, sh - 1))
+		end
+		rem = bit32.band(mask, bit32.bnot(kn))
+		c.af = full
+		c.am = bit32.bor(kn, mask)
+		if sh == 0 then
+			if rem == 0 then
+				go = false
+			else
+				i = bit32.countrz(rem) + 1
+				rem = bit32.band(rem, rem - 1)
+			end
+		end
+	end
+	while go do
+		local sq = full - i
+		if sq < 0 then
+			break
+		end
+		local qi = sq % 64 + 1
+		if SQN[qi] == sq and not SQA[qi] then
+			SQA[qi] = true
+			local t = SQT[qi]
+			ACKT[t % RING + 1] = t
+			if t > la then
+				la = t
+			end
+		end
+		if rem == 0 then
+			break
+		end
+		i = bit32.countrz(rem) + 1
+		rem = bit32.band(rem, rem - 1)
+	end
+	c.lastAck = la
+	if statsOn then
+		stats.acks += 1
+		stats.cpu += os.clock() - c0
+	end
+end
+
+local function sendInit(player)
+	local list = {}
+	for i = 1, NACT do
+		local s = ACT[i]
+		table.insert(list, { s, KIND[s + 1], TAG[s + 1] })
+	end
+	remotes.Init:FireClient(player, rate, cap, list, Codec.MISC_BITS)
+end
+
+local function onReady(player)
+	if clients[player] then
+		return
+	end
+	local c = newClient(player)
+	sendInit(player)
+	clients[player] = c
+	table.insert(clientList, c)
+	if c.nhid > 0 then
+		for j = 1, cap do
+			if c.HID[j] then
+				remotes.Cull:FireClient(player, j - 1, true)
+			end
+		end
+	end
+end
+
+local function onLeave(player)
+	local c = clients[player]
+	if not c then
+		return
+	end
+	clients[player] = nil
+	local i = table.find(clientList, c)
+	if i then
+		table.remove(clientList, i)
+	end
+	local RK = c.RK
+	for _, o in clientList do
+		local RKS = o.RKS
+		for r = 1, RING do
+			if RKS[r] == RK then
+				buffer.copy(o.RK, (r - 1) * cap, RK, (r - 1) * cap, cap)
+				RKS[r] = o.RK
+			end
+		end
+	end
+	for e = 1, #SHC do
+		if SHC[e] == c then
+			SHC[e] = false
+		end
+	end
+end
+
+function Server.start()
+	if started then
+		return
+	end
+	started = true
+	statsOn = cfg.stats == true
+	rate = cfg.rate
+	cap = cfg.slots
+	t0 = os.clock()
+	H = buffer.create(cap * RING * STRIDE)
+	BODY = buffer.create(cap * BODYSZ + 8)
+	CKEY = table.create(cap, -1)
+	CBITS = table.create(cap, 0)
+	KT = table.create(cap, -1)
+	K1 = table.create(cap, -1)
+	KC = table.create(cap, 0)
+	HT = table.create(cap * RING, -1)
+	TT = table.create(RING, 0)
+	TTT = table.create(RING, -1)
+	KEY = table.create(cap, false)
+	KIND = table.create(cap, "")
+	TAG = table.create(cap, false)
+	SRC = table.create(cap, false)
+	CF = table.create(cap, CFrame.identity)
+	VX = table.create(cap, 0)
+	VY = table.create(cap, 0)
+	VZ = table.create(cap, 0)
+	LX = table.create(cap, 0)
+	LY = table.create(cap, 0)
+	LZ = table.create(cap, 0)
+	LTM = table.create(cap, -1)
+	SETN = table.create(cap, false)
+	MISC = table.create(cap, 0)
+	GCF = table.create(cap, CFrame.identity)
+	GV = table.create(cap * 3, 0)
+	CIX = table.create(cap, 0)
+	MB = buffer.create(cap * 4)
+	SZB = buffer.create(cap * 2)
+	GLS = table.create(cap, 20)
+	USED = table.create(cap, false)
+	FREEAT = table.create(cap, -math.huge)
+	PAUSED = table.create(cap, false)
+	OWN = table.create(cap, false)
+	DIV = table.create(cap, 1)
+	PRW = table.create(cap, 1)
+	ROOT = table.create(cap, false)
+	RWT = table.create(cap, false)
+	RULE = table.create(cap, false)
+	TSH = table.create(cap, 0)
+	LIVE = table.create(cap, false)
+	LIVET = table.create(cap, 0)
+	NDIV = 0
+	MISC_MASK = 2 ^ Codec.MISC_BITS
+	remotes = Remotes.get()
+	table.insert(conns, remotes.Ack.OnServerEvent:Connect(onAck))
+	table.insert(conns, remotes.Ready.OnServerEvent:Connect(onReady))
+	table.insert(conns, remotes.Ping.OnServerEvent:Connect(function(player, b)
+		if typeof(b) ~= "buffer" or buffer.len(b) < 8 then
+			return
+		end
+		local r = buffer.create(16)
+		buffer.writef64(r, 0, buffer.readf64(b, 0))
+		buffer.writef64(r, 8, os.clock() - t0)
+		remotes.Ping:FireClient(player, r)
+	end))
+	table.insert(conns, Players.PlayerRemoving:Connect(onLeave))
+	table.insert(conns, RunService.PostSimulation:Connect(tick))
+end
+
+function Server.destroy()
+	if not started then
+		return
+	end
+	for _, cn in conns do
+		cn:Disconnect()
+	end
+	table.clear(conns)
+	for key in slotOf do
+		Server.unregister(key)
+	end
+	table.clear(clients)
+	table.clear(clientList)
+	table.clear(ACT)
+	table.clear(POOL)
+	table.clear(SHC)
+	table.clear(SHOUT)
+	table.clear(SHPOOL)
+	table.clear(SHS)
+	NACT = 0
+	lastT = -1
+	tickHook = nil
+	started = false
+end
+
+function Server.register(key, kind, source, tag)
+	if not started then
+		Server.start()
+	end
+	if slotOf[key] then
+		return slotOf[key]
+	end
+	local now = os.clock()
+	local slot
+	for s = 0, cap - 1 do
+		if not USED[s + 1] and now - FREEAT[s + 1] >= cfg.reuseDelay then
+			slot = s
+			break
+		end
+	end
+	if not slot then
+		error("Quanta: no free slots")
+	end
+	local j = slot + 1
+	local part = source
+	if typeof(source) == "Instance" and source:IsA("Model") then
+		part = source.PrimaryPart
+	end
+	USED[j] = true
+	KEY[j] = key
+	KIND[j] = kind or ""
+	TAG[j] = tag or false
+	SRC[j] = part or false
+	ROOT[j] = source or false
+	RWT[j] = part or false
+	TSH[j] = 0
+	LIVE[j] = false
+	PAUSED[j] = false
+	PRW[j] = 1
+	GLS[j] = 20
+	CF[j] = if part then part.CFrame else CFrame.identity
+	VX[j], VY[j], VZ[j] = 0, 0, 0
+	LTM[j] = -1
+	SETN[j] = false
+	MISC[j] = 0
+	slotOf[key] = slot
+	rebuildActive()
+	for _, c in clientList do
+		c.AT[j] = -1
+		c.PR[j] = 1
+		c.CUL[j] = false
+		local RK = c.RK
+		for r = 0, RING - 1 do
+			buffer.writeu8(RK, r * cap + slot, 0)
+		end
+		remotes.Spawn:FireClient(c.player, slot, KIND[j], TAG[j])
+	end
+	return slot
+end
+
+function Server.unregister(key)
+	local slot = slotOf[key]
+	if not slot then
+		return
+	end
+	local j = slot + 1
+	slotOf[key] = nil
+	USED[j] = false
+	KEY[j] = false
+	SRC[j] = false
+	ROOT[j] = false
+	RWT[j] = false
+	TSH[j] = 0
+	LIVE[j] = false
+	PAUSED[j] = false
+	RULE[j] = false
+	Server.setOwner(slot, nil)
+	Server.setDivisor(slot, 1)
+	FREEAT[j] = os.clock()
+	local base = slot * RING
+	for r = 1, RING do
+		HT[base + r] = -1
+	end
+	for _, c in clientList do
+		c.AT[j] = -1
+		c.PR[j] = 0
+		c.CUL[j] = false
+		if c.HID[j] then
+			c.HID[j] = false
+			c.nhid -= 1
+		end
+		local RK = c.RK
+		for r = 0, RING - 1 do
+			buffer.writeu8(RK, r * cap + slot, 0)
+		end
+		remotes.Despawn:FireClient(c.player, slot)
+	end
+	rebuildActive()
+end
+
+function Server.set(key, cf, vel)
+	local s = slotOf[key]
+	if not s then
+		return
+	end
+	local j = s + 1
+	CF[j] = cf
+	SETN[j] = true
+	if vel then
+		VX[j], VY[j], VZ[j] = vel.X, vel.Y, vel.Z
+		return
+	end
+	local now = os.clock()
+	local px, py, pz = cf.X, cf.Y, cf.Z
+	local lt = LTM[j]
+	if lt >= 0 then
+		if now > lt then
+			local inv = 1 / (now - lt)
+			VX[j], VY[j], VZ[j] = (px - LX[j]) * inv, (py - LY[j]) * inv, (pz - LZ[j]) * inv
+		end
+	end
+	LX[j], LY[j], LZ[j], LTM[j] = px, py, pz, now
+end
+
+function Server.setState(key, misc)
+	local s = slotOf[key]
+	if s then
+		MISC[s + 1] = misc % MISC_MASK
+	end
+end
+
+function Server.setField(key, name, value)
+	local s = slotOf[key]
+	if s then
+		MISC[s + 1] = Fields.put(MISC[s + 1], name, value)
+	end
+end
+
+function Server.getField(key, name)
+	local s = slotOf[key]
+	if s then
+		return Fields.get(MISC[s + 1], name)
+	end
+	return nil
+end
+
+local function resetSlot(slot)
+	local j = slot + 1
+	for _, c in clientList do
+		c.AT[j] = -1
+		local RK = c.RK
+		for r = 0, RING - 1 do
+			buffer.writeu8(RK, r * cap + slot, 0)
+		end
+	end
+end
+
+function Server.setPaused(slot, paused)
+	local j = slot + 1
+	if not started or not USED[j] or PAUSED[j] == (paused == true) then
+		return
+	end
+	PAUSED[j] = paused == true
+	if not paused then
+		LTM[j] = -1
+		resetSlot(slot)
+	end
+	rebuildActive()
+end
+
+function Server.clear(slot)
+	local j = slot + 1
+	if not started or not USED[j] then
+		return
+	end
+	local base = slot * RING
+	for r = 1, RING do
+		HT[base + r] = -1
+	end
+	LTM[j] = -1
+	SETN[j] = false
+	resetSlot(slot)
+	AV += 1
+end
+
+function Server.setOwner(slot, player)
+	local j = slot + 1
+	if not started then
+		return
+	end
+	local old = OWN[j]
+	local new = player or false
+	if old == new then
+		return
+	end
+	if old and clients[old] then
+		clients[old].nown -= 1
+	end
+	OWN[j] = new
+	if new and clients[new] then
+		clients[new].nown += 1
+	end
+end
+
+function Server.setDivisor(slot, k)
+	local j = slot + 1
+	if not started then
+		return
+	end
+	k = math.clamp(2 ^ math.round(math.log(math.max(k, 1), 2)), 1, 8)
+	local old = DIV[j]
+	if old == k then
+		return
+	end
+	if old > 1 then
+		NDIV -= 1
+	end
+	if k > 1 then
+		NDIV += 1
+	end
+	DIV[j] = k
+end
+
+function Server.setSource(slot, source, samp)
+	local j = slot + 1
+	if not USED[j] then
+		return
+	end
+	local part = source
+	if typeof(source) == "Instance" and source:IsA("Model") then
+		part = source.PrimaryPart
+	end
+	ROOT[j] = source or false
+	RWT[j] = part or false
+	if samp ~= false and part then
+		if SRC[j] ~= part then
+			LTM[j] = -1
+		end
+		SRC[j] = part
+		CF[j] = part.CFrame
+	else
+		SRC[j] = false
+	end
+end
+
+local function compileRule(rule)
+	if rule == nil or rule == false then
+		return false
+	end
+	if type(rule) == "function" then
+		return rule
+	end
+	if typeof(rule) == "Instance" then
+		rule = { rule }
+	end
+	local set = {}
+	local list = rule.include or rule.exclude or rule
+	for _, p in list do
+		set[p] = true
+	end
+	if rule.exclude then
+		return function(p)
+			return not set[p]
+		end
+	end
+	return function(p)
+		return set[p] == true
+	end
+end
+
+function Server.setRule(slot, rule)
+	local j = slot + 1
+	if not started or not USED[j] then
+		return
+	end
+	local fn = compileRule(rule)
+	RULE[j] = fn
+	for _, c in clientList do
+		local hide = fn and fn(c.player) == false or false
+		if hide ~= c.HID[j] then
+			c.HID[j] = hide
+			c.PR[j] = 0
+			if hide then
+				c.nhid += 1
+			else
+				c.nhid -= 1
+				c.AT[j] = -1
+				local RK = c.RK
+				for r = 0, RING - 1 do
+					buffer.writeu8(RK, r * cap + slot, 0)
+				end
+			end
+			if not c.CUL[j] then
+				remotes.Cull:FireClient(c.player, slot, hide)
+			end
+		end
+	end
+end
+
+function Server.allows(slot, player)
+	local c = clients[player]
+	return c ~= nil and USED[slot + 1] == true and not c.HID[slot + 1]
+end
+
+function Server.setStats(on)
+	statsOn = on == true
+	cfg.stats = statsOn
+end
+
+function Server.setLive(slot, buf, t)
+	local j = slot + 1
+	if USED[j] then
+		if typeof(buf) == "buffer" and buffer.len(buf) >= STRIDE and type(t) == "number" and t == t then
+			LIVE[j] = buf
+			LIVET[j] = t
+		else
+			LIVE[j] = false
+		end
+	end
+end
+
+function Server.setTimeShift(slot, sec)
+	local j = slot + 1
+	if USED[j] and type(sec) == "number" and sec == sec then
+		TSH[j] = sec
+	end
+end
+
+function Server.setPriority(slot, w)
+	if started and slot >= 0 and slot < cap then
+		PRW[slot + 1] = math.max(w, 0)
+	end
+end
+
+function Server.clientInfo()
+	local out = table.create(#clientList)
+	for i, c in clientList do
+		out[i] = { player = c.player, lastAck = c.lastAck, seq = c.seq, bytes = c.bytes }
+	end
+	return out
+end
+
+function Server.slotOf(key)
+	return slotOf[key]
+end
+
+function Server.keyOf(slot)
+	return KEY[slot + 1] or nil
+end
+
+function Server.onState(fn)
+	tickHook = fn
+end
+
+function Server.GetAtSlot(s, stamp, player)
+	if not started or type(s) ~= "number" or type(stamp) ~= "number" or s ~= s // 1 or s < 0 or s >= cap or stamp ~= stamp // 1 or stamp < 0 or stamp > 4503599627370495 then
+		return nil
+	end
+	local tA = stamp // 1048576
+	local gap = (stamp // 65536) % 16
+	local a16 = stamp % 65536
+	local ea = s * RING + tA % RING
+	local tB = tA + gap
+	local eb = s * RING + tB % RING
+	if HT[ea + 1] ~= tA or (gap > 0 and HT[eb + 1] ~= tB) then
+		return nil
+	end
+	local rot = gap == 0 and a16 >= 32768
+	local tP = tA - 1
+	local ep = s * RING + tP % RING
+	if rot then
+		a16 -= 32768
+		rot = extrapR ~= nil and HT[ep + 1] == tP
+	end
+	local buf, oa, ob, op = H, ea * STRIDE, eb * STRIDE, ep * STRIDE
+	local c = player and clients[player]
+	if c then
+		local RKS, RTAG = c.RKS, c.RTAG
+		local ia, ib = tA % RING, tB % RING
+		local ra, rb = ia * cap + s, ib * cap + s
+		local fresh = tA > lastT - RING + 2
+		local ka = if fresh and RTAG[ia + 1] == tA then buffer.readu8(RKS[ia + 1], ra) else 0
+		local kb = if gap == 0 then 1 elseif fresh and RTAG[ib + 1] == tB then buffer.readu8(RKS[ib + 1], rb) else 0
+		if ka > 0 and kb > 0 then
+			canon(GA, 0, H, oa, ka - 1)
+			if gap > 0 then
+				canon(GA, STRIDE, H, ob, kb - 1)
+			elseif rot then
+				local ip = tP % RING
+				local kp = if tP > lastT - RING + 2 and RTAG[ip + 1] == tP then buffer.readu8(RKS[ip + 1], ip * cap + s) else 0
+				canon(GA, STRIDE, H, op, math.max(0, kp - 1))
+			end
+			buf, oa, ob, op = GA, 0, STRIDE, STRIDE
+		end
+	end
+	if gap == 0 then
+		if rot then
+			local ia, ip = tA % RING + 1, tP % RING + 1
+			if TTT[ia] == tA and TTT[ip] == tP then
+				return extrapR(buf, oa, op, a16 / TU, (TT[ia] - TT[ip]) / TU)
+			end
+		end
+		return extrap(buf, oa, a16 / TU)
+	end
+	local ia, ib = tA % RING + 1, tB % RING + 1
+	if TTT[ia] ~= tA or TTT[ib] ~= tB then
+		return nil
+	end
+	return pose(buf, oa, ob, a16 / 65536, (TT[ib] - TT[ia]) / TU)
+end
+
+function Server.GetAt(key, stamp, player)
+	local s = slotOf[key]
+	if not s then
+		return nil
+	end
+	local x, y, z, qx, qy, qz, qw = Server.GetAtSlot(s, stamp, player)
+	if not x then
+		return nil
+	end
+	return CFrame.new(x, y, z, qx, qy, qz, qw)
+end
+
+local function findTick(s, tu)
+	local T = lastT
+	if T < 0 then
+		return -1, -1
+	end
+	local base = s * RING
+	local hi = math.min(T, tu * rate // TU + 1)
+	local lo = math.max(T - RING + 2, hi - RING + 2)
+	local a = -1
+	for x = hi, lo, -1 do
+		local r = x % RING + 1
+		if TTT[r] == x and HT[base + r] == x and TT[r] <= tu then
+			a = x
+			break
+		end
+	end
+	if a < 0 then
+		return -1, -1
+	end
+	for x = a + 1, math.min(T, a + 15) do
+		local r = x % RING + 1
+		if TTT[r] == x and HT[base + r] == x then
+			return a, x
+		end
+	end
+	return a, -1
+end
+
+function Server.GetAtTimeSlot(s, t)
+	if not started or type(s) ~= "number" or type(t) ~= "number" or s ~= s // 1 or s < 0 or s >= cap or t ~= t then
+		return nil
+	end
+	local tu = (t + TSH[s + 1]) * TU
+	local a, b = findTick(s, tu)
+	if a < 0 then
+		return nil
+	end
+	local ra = a % RING + 1
+	local oa = (s * RING + ra - 1) * STRIDE
+	if b < 0 then
+		local lb = LIVE[s + 1]
+		if lb then
+			local lt = (LIVET[s + 1] + TSH[s + 1]) * TU
+			if lt > TT[ra] and tu >= lt then
+				return extrap(lb, 0, math.min(tu - lt, TU // 4) / TU)
+			end
+		end
+		return extrap(H, oa, math.min(tu - TT[ra], TU // 4) / TU)
+	end
+	local rb = b % RING + 1
+	local span = TT[rb] - TT[ra]
+	return pose(H, oa, (s * RING + rb - 1) * STRIDE, (tu - TT[ra]) / span, span / TU)
+end
+
+function Server.GetAtTime(key, t)
+	local s = slotOf[key]
+	if not s then
+		return nil
+	end
+	local x, y, z, qx, qy, qz, qw = Server.GetAtTimeSlot(s, t)
+	if not x then
+		return nil
+	end
+	return CFrame.new(x, y, z, qx, qy, qz, qw)
+end
+
+function Server.GetAtClock(key, clock)
+	return Server.GetAtTime(key, clock - t0)
+end
+
+function Server.timeOfStamp(stamp)
+	if not started or type(stamp) ~= "number" or stamp < 0 or stamp ~= stamp // 1 then
+		return nil
+	end
+	local tA = stamp // 1048576
+	local gap = (stamp // 65536) % 16
+	local a16 = stamp % 65536
+	local ra = tA % RING + 1
+	if TTT[ra] ~= tA then
+		return nil
+	end
+	if gap == 0 then
+		return (TT[ra] + a16 % 32768) / TU
+	end
+	local rb = (tA + gap) % RING + 1
+	if TTT[rb] ~= tA + gap then
+		return nil
+	end
+	return (TT[ra] + a16 / 65536 * (TT[rb] - TT[ra])) / TU
+end
+
+function Server.clockToTime(clock)
+	return clock - t0
+end
+
+function Server.rewind(player, at, fn, opts)
+	local keys = opts and opts.keys
+	local origin = opts and opts.origin
+	local r2 = if opts and opts.radius then opts.radius * opts.radius else math.huge
+	local time = opts and opts.time
+	local skipOwn = not (opts and opts.includeOwn)
+	local P, C, O, M = RWP, RWC, RWO, RWM
+	local n, nm = 0, 0
+	local function add(s)
+		local j = s + 1
+		local part = RWT[j]
+		if not part or not USED[j] or PAUSED[j] or (skipOwn and player and OWN[j] == player) then
+			return
+		end
+		local x, y, z, qx, qy, qz, qw
+		if time then
+			x, y, z, qx, qy, qz, qw = Server.GetAtTimeSlot(s, time)
+		else
+			x, y, z, qx, qy, qz, qw = Server.GetAtSlot(s, at, player)
+		end
+		if not x then
+			return
+		end
+		if origin then
+			local dx, dy, dz = x - origin.X, y - origin.Y, z - origin.Z
+			if dx * dx + dy * dy + dz * dz > r2 then
+				return
+			end
+		end
+		local cf = CFrame.new(x, y, z, qx, qy, qz, qw)
+		local root = ROOT[j]
+		if root and root ~= part and root:IsA("Model") then
+			nm += 1
+			M[nm] = root
+			O[nm] = root:GetPivot()
+			root:PivotTo(cf * part.CFrame:ToObjectSpace(O[nm]))
+		else
+			n += 1
+			P[n] = part
+			C[n] = cf
+		end
+	end
+	if keys then
+		for _, key in keys do
+			local s = slotOf[key]
+			if s then
+				add(s)
+			end
+		end
+	else
+		for i = 1, NACT do
+			add(ACT[i])
+		end
+	end
+	local saved = table.create(n)
+	for i = 1, n do
+		saved[i] = P[i].CFrame
+	end
+	if n > 0 then
+		workspace:BulkMoveTo(table.move(P, 1, n, 1, {}), table.move(C, 1, n, 1, {}), MOVE)
+	end
+	local mods = table.move(M, 1, nm, 1, {})
+	local pivots = table.move(O, 1, nm, 1, {})
+	local res = table.pack(pcall(fn))
+	if n > 0 then
+		workspace:BulkMoveTo(table.move(P, 1, n, 1, {}), saved, MOVE)
+	end
+	for i = nm, 1, -1 do
+		mods[i]:PivotTo(pivots[i])
+	end
+	table.clear(P)
+	table.clear(C)
+	table.clear(M)
+	table.clear(O)
+	if not res[1] then
+		error(res[2], 2)
+	end
+	return table.unpack(res, 2, res.n)
+end
+
+function Server.serverTime(clock)
+	return (clock or os.clock()) - t0
+end
+
+function Server.tick()
+	return lastT
+end
+
+return Server
+]])
+writeScript(quantaPkg, "ModuleScript", "Types", [[--!strict
+export type Slot = number
+export type Stamp = number
+
+export type Config = {
+	rate: number?,
+	slots: number?,
+	budget: number?,
+	near: number?,
+	mid: number?,
+	far: number?,
+	reuseDelay: number?,
+	pool: boolean?,
+	focus: ((player: Player) -> Vector3?)?,
+	extrapCap: number?,
+	hideAfter: number?,
+	jitterK: number?,
+	extraDelay: number?,
+	slewUp: number?,
+	slewDown: number?,
+	renderPriority: number?,
+	parent: Instance?,
+	templates: Instance?,
+	stats: boolean?,
+	simulateLoss: number?,
+	fields: { FieldSpec }?,
+	shareSlack: number?,
+	shareMin: number?,
+	ownerSkip: boolean?,
+	cullEvents: boolean?,
+	cullMargin: number?,
+	players: boolean?,
+	ownerLead: number?,
+	uploadBurst: number?,
+	uploadEps: number?,
+	uploadTurn: number?,
+	uploadGap: number?,
+	ahead: number?,
+	aheadErr: number?,
+	aheadSpan: number?,
+	aheadUp: number?,
+	aheadDown: number?,
+	aheadRot: boolean?,
+	warmup: number?,
+	snapGap: number?,
+	validate: Validator?,
+}
+
+export type FieldSpec = {
+	name: string,
+	bits: number,
+	type: ("uint" | "int" | "bool" | "float")?,
+	min: number?,
+	max: number?,
+}
+
+export type RewindOptions = {
+	keys: { any }?,
+	origin: Vector3?,
+	radius: number?,
+	time: number?,
+	includeOwn: boolean?,
+}
+
+export type Stats = {
+	cpu: number,
+	bytes: number,
+	packets: number,
+	ticks: number?,
+	records: number?,
+	keyframes: number?,
+	deferred: number?,
+	acks: number?,
+	dropped: number?,
+	junk: number?,
+	frames: number?,
+	extrap: number?,
+	upBytes: number?,
+	upPackets: number?,
+	upRejected: number?,
+	upStale: number?,
+	upJunk: number?,
+}
+
+export type Entity = {
+	id: number,
+	slot: Slot,
+	type: string,
+	model: Instance?,
+	part: BasePart?,
+	owner: Player?,
+	player: Player?,
+	tag: any,
+	paused: boolean,
+	destroyed: boolean,
+}
+
+export type Validator = (entity: Entity, cframe: CFrame, velocity: Vector3, dt: number, last: CFrame) -> boolean | CFrame | nil
+
+export type TypeConfig = {
+	owner: ("server" | "client")?,
+	primary: string?,
+	template: string?,
+	rate: number?,
+	delay: number?,
+	maxSpeed: number?,
+	speedSlack: number?,
+	validate: Validator?,
+}
+
+export type SpawnOptions = {
+	owner: Player?,
+	player: Player?,
+	tag: any?,
+	cframe: CFrame?,
+}
+
+export type SpawnHandler = (slot: Slot, kind: string, tag: any, entity: Entity?) -> any
+export type DespawnHandler = (slot: Slot, model: Instance?, entity: Entity?) -> any
+export type StateHandler = (slot: Slot, bits: number, model: Instance?) -> ()
+export type TickHandler = (tick: number) -> ()
+export type Disconnect = () -> ()
+
+export type Quanta = {
+	Version: string,
+	IsServer: boolean,
+	Codec: any,
+	Fields: any,
+	Configure: (config: Config) -> (),
+	Start: (config: Config?) -> (),
+	Destroy: () -> (),
+	GetStats: () -> Stats,
+	ServerTime: (clock: number?) -> number,
+	Type: (name: string, config: TypeConfig?) -> TypeConfig,
+	Spawn: (typeName: string, model: Instance?, options: SpawnOptions?) -> Entity,
+	Despawn: (entity: Entity) -> (),
+	SetOwner: (entity: Entity, player: Player?) -> Entity,
+	Teleport: (entity: Entity, cframe: CFrame) -> (),
+	Pause: (entity: Entity) -> (),
+	Resume: (entity: Entity) -> (),
+	Clear: (entity: Entity) -> (),
+	GetFromPlayer: (player: Player) -> Entity?,
+	GetFromModel: (model: Instance) -> Entity?,
+	GetFromSlot: (slot: Slot) -> Entity?,
+	GetEntities: () -> { Entity },
+	GetAtTime: (key: Entity | any, serverTime: number) -> CFrame?,
+	GetAtClock: (key: Entity | any, clock: number) -> CFrame?,
+	HasHistory: (entity: Entity) -> boolean,
+	HistorySize: (entity: Entity) -> number,
+	Register: (key: any, kind: string, source: Instance?, tag: any?) -> Slot,
+	Unregister: (key: any) -> (),
+	Set: (key: any, cframe: CFrame, velocity: Vector3?) -> (),
+	SetState: (key: any, bits: number) -> (),
+	SlotOf: (key: any) -> Slot?,
+	KeyOf: (slot: Slot) -> any,
+	OnTick: (fn: TickHandler?) -> (),
+	GetAt: (key: any, stamp: Stamp, player: Player?) -> CFrame?,
+	GetAtSlot: (slot: Slot, stamp: Stamp, player: Player?) -> (number?, number?, number?, number?, number?, number?, number?),
+	GetAtTimeSlot: (slot: Slot, time: number) -> (number?, number?, number?, number?, number?, number?, number?),
+	TimeOfStamp: (stamp: Stamp) -> number?,
+	ClockToTime: (clock: number) -> number,
+	Rewind: (player: Player?, stamp: Stamp?, fn: () -> ...any, options: RewindOptions?) -> ...any,
+	SetField: (key: Entity | any, name: string, value: any) -> (),
+	ReadField: (key: Entity | any, name: string) -> any,
+	SetPriority: (entity: Entity | Slot, weight: number) -> (),
+	SetRule: (entity: Entity | Slot, rule: ((Player) -> boolean) | Player | { Player } | { include: { Player } } | { exclude: { Player } } | false | nil) -> (),
+	Allows: (entity: Entity | Slot, player: Player) -> boolean,
+	GetField: (bits: number, name: string) -> any,
+	PutField: (bits: number, name: string, value: any) -> number,
+	OnSpawn: (fn: SpawnHandler?) -> Disconnect,
+	OnDespawn: (fn: DespawnHandler?) -> Disconnect,
+	OnState: (fn: StateHandler?) -> (),
+	GetModel: (slot: Slot | Entity) -> Instance?,
+	GetTag: (slot: Slot | Entity) -> any,
+	SlotOfModel: (model: Instance) -> Slot?,
+	GetStamp: (slot: Slot | Entity) -> Stamp?,
+	GetPose: (slot: Slot | Entity) -> (number, number, number, number, number, number, number),
+	GetRenderTime: () -> number,
+	Slots: () -> { Slot },
+	GetViewTime: (clock: number?, slot: (Slot | Entity)?) -> number?,
+	GetTiming: () -> (number, number, number, number, number, number),
+	IsCulled: (slot: Slot | Entity) -> boolean,
+	Debug: (iris: any?) -> Disconnect,
+}
+
+return nil
+]])
+local oldChrono = sharedPkgs:FindFirstChild("Chrono"); if oldChrono then oldChrono:Destroy() end
 if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Commit) end
-return "TemplateCore v1.0.0 external libs installed (ProfileStore, Promise)"
+return "TemplateCore v1.0.0 external libs installed (ProfileStore, Promise, Quanta)"
+

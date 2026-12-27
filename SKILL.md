@@ -2,7 +2,7 @@
 name: roblox-game-template2
 description: >-
   Standard high-performance Roblox Luau game template (v1.0.0+) for direct Roblox Studio MCP workflows (no Rojo/Wally).
-  Includes Blink buffer networking, Chrono 24-60Hz replication, native RollbackHitbox, Cmdr admin console (romapapajohns + Studio test players),
+  Includes Blink buffer networking, Quanta delta-compressed replication (improved Chrono fork), native RollbackHitbox, Cmdr admin console (automatic game creator + Studio test players),
   ProfileStore DataManager, Trove/Signal/Observers/Promise/Spring/ObjectPool/SpatialZone, leak-free UIController + MainGUI,
   deterministic Load bootstrappers, and automatic version checking / remote GitHub core updates.
 ---
@@ -48,7 +48,7 @@ return {
   - **ОБЯЗАТЕЛЬНО** спроси пользователя:
     > «Темплейт `roblox-game-template2` (v`TARGET_VERSION`) не найден в проекте. Установить его сейчас?»
   - После подтверждения последовательно выполни через `execute_luau` 3 файла из `scripts/`:
-    1. `scripts/install_core_libs.luau` (`ProfileStore` + `Promise`)
+    1. `scripts/install_core_libs.luau` (`ProfileStore` + `Promise` + `Quanta`)
     2. `scripts/update_core.luau` (всё ядро `TemplateCore_Shared`, `TemplateCore_Server`, `StarterPlayerScripts.Load`, `StarterPlayerScripts.HideTabsOnJoin`)
     3. `scripts/install_game_scaffold.luau` (игровые папки `Modules`, `Configs`, `Assets`, `Storage` и `StarterGui.MainGUI` — не перезаписывает существующие!)
   - **Проверка существующей логики (Rewrite / Migration Mode):**
@@ -71,7 +71,7 @@ return {
 ### Шаг 1.4 — Версионирование и команда «обнови библиотеки»
 - **ЖЁСТКОЕ ПРАВИЛО ВЕРСИОНИРОВАНИЯ**: **НИКОГДА не меняй версию (`manifest.json`, `Version.luau`, атрибуты `Version`) самостоятельно** при правках, багфиксах или доработках! Меняй версию **ТОЛЬКО когда пользователь сам прямо попросит** (например, «поставь версию X.Y.Z» или «подними версию»).
 - Когда пользователь говорит «обнови библиотеки»:
-  1. Проверь свежие релизы upstream-репозиториев из `manifest.json` (`ProfileStore`, `Cmdr`, `Blink`, `Chrono`, `Trove`, `Signal`, `Observers`, `Promise`, `Shake`).
+  1. Проверь свежие релизы upstream-репозиториев из `manifest.json` (`ProfileStore`, `Cmdr`, `Blink`, `Quanta`, `Trove`, `Signal`, `Observers`, `Promise`, `Shake`).
   2. Обнови соответствующие файлы в `src/`.
   3. Пересобери установщики (`scripts/build_bundles.ps1`) и спроси, какую версию поставить, прежде чем менять `manifest.json`.
 
@@ -82,7 +82,7 @@ return {
 ### Обновляемое ядро (атрибут `Version` на `ReplicatedStorage.Packages` и `ServerScriptService.Load`)
 - `ServerScriptService.Load` (`Script`, `Attribute: Version = "1.3.0"`) — серверный бутстраппер
 - `ServerScriptService.Modules`: `DataManager` (внутри `ProfileStore`), `Monetization`, `Notification`, `AdminService` (внутри `Cmdr`)
-- `ReplicatedStorage.Packages` (`Attribute: Version = "1.3.0"`): `Blink`, `Chrono`, `CmdrClient`, `Trove`, `Signal`, `Observers`, `Promise`, `Spring`, `ObjectPool`, `SpatialZone`, `Shake`
+- `ReplicatedStorage.Packages` (`Attribute: Version = "1.3.0"`): `Blink`, `Quanta`, `CmdrClient`, `Trove`, `Signal`, `Observers`, `Promise`, `Spring`, `ObjectPool`, `SpatialZone`, `Shake`
 - `ReplicatedStorage.Utils`: `Version`, `RollbackHitbox`, `ClientProfile`, `Format`, `Tags`, `TagUtil`, `SoundService`, `VFXService`, `AnimationService`, `Chance`, `Cooldown`, `HighlightPool`, `Types`
 - `ReplicatedFirst.Modules.Utils.UIHandlers.UIController`
 - `StarterPlayer.StarterPlayerScripts.Load` (`LocalScript`) — клиентский бутстраппер
@@ -91,7 +91,7 @@ return {
 ### Игровая часть (НЕ трогается при обновлении ядра!)
 - `ServerScriptService.Modules.Systems` и `ServerScriptService.Modules.Utils` — серверные игровые сервисы (`Init` / `Start`, `Priority`)
 - `ReplicatedFirst.Modules.Systems` и `ReplicatedFirst.Modules.Utils` — клиентские игровые контроллеры (`Init` / `Start`, `Priority`)
-- `ReplicatedStorage.Storage` — игровые конфиги (`ProfileSettings`, `MonetizationSettings`, `ChronoConfig`, `AdminConfig` и игровые `*Settings`)
+- `ReplicatedStorage.Storage` — игровые конфиги (`ProfileSettings`, `MonetizationSettings`, `QuantaConfig`, `AdminConfig` и игровые `*Settings`)
 - `ReplicatedStorage.Assets` — `SFX`, `VFX`, `UI`, `Billboards`, `Music` (+ игровые папки вроде `Weapons`)
 - `ServerStorage` — `Templates`, `Items`, `Maps`, `Backups`
 - `StarterGui.MainGUI` — чистый универсальный UI-каркас (`Notifications`, `SideButtons`, `Tabs`, `HUD`)
@@ -102,7 +102,7 @@ return {
 
 1. **Заголовки файлов:**
    - В КАЖДОМ скрипте: `--!strict`
-   - В математических, буферных, сетевых, репликационных и хитбокс-модулях (`Blink`, `Chrono`, `RollbackHitbox`, `Spring`, `SpatialZone`): `--!native` и `--!optimize 2`
+   - В математических, буферных, сетевых, репликационных и хитбокс-модулях (`Blink`, `Quanta`, `RollbackHitbox`, `Spring`, `SpatialZone`): `--!native` и `--!optimize 2`
    - **Никаких многострочных комментариев-шапок `--[[ ... ]]` в начале скриптов** — пиши чистый лаконичный код без «водяных» описаний.
 2. **Ноль утечек памяти (Zero Memory Leaks):**
    - Никаких «висячих» `RBXScriptConnection`, `RunService` циклов, `task.spawn`/`task.delay` или временных `Instance`.
@@ -118,13 +118,13 @@ return {
    - Сервер выставляет `ReplicatedStorage:SetAttribute("ServerSystemsReady", true)` и печатает `[TemplateCore vX.Y.Z] Server booted in ...s`.
    - Клиент ждёт `game.Loaded` → `ServerSystemsReady` → `LocalPlayer:GetAttribute("DataLoaded")`, затем грузит `TemplateCore_Shared.UI` → `ReplicatedStorage.Modules.Shared` → `ReplicatedStorage.Modules.Client`.
    - `StarterPlayer.StarterPlayerScripts.HideTabsOnJoin` (`LocalScript`) всегда ставится вместе с ядром и выполняется сразу при входе (до ожидания `DataLoaded`), выставляя `Visible = false` всем `GuiObject` внутри `MainGUI.Tabs`. Если `not game:IsLoaded()`, временно слушает `tabs.ChildAdded` и отключает соединение сразу после `game.Loaded`.
-5. **Chrono и RollbackHitbox:**
-   - `Chrono` управляется через `ReplicatedStorage.Configs.ChronoConfig` (`Enabled = false` по умолчанию, `TickRate = 30`, поддержка 24–60Hz).
-   - Для серверной валидации попаданий в боёвке/шутерах используй `RollbackHitbox` (откат позиций по пингу + `OBB` / `Sphere` / `Ray` математика в `--!native` без создания физических `Part`).
+5. **Quanta и RollbackHitbox:**
+   - `Quanta` (v1.1.0 — улучшенный форк Chrono с delta-сжатием буферов, proximity LOD, кастомными битовыми полями и историей снапшотов) управляется через `ReplicatedStorage.Storage.QuantaConfig` (`Enabled = false` по умолчанию, `rate = 30`, `players = true`).
+   - Для серверной валидации попаданий в боёвке/шутерах используй `RollbackHitbox` (откат позиций по пингу через `Quanta.GetAtTime` + `OBB` / `Sphere` / `Ray` математика в `--!native` без создания физических `Part`).
 6. **Админ-права и Cmdr (`F2`):**
-   - `romapapajohns` ВСЕГДА получает права администратора (по `UserId` через `GetUserIdFromNameAsync` + фоллбэк по `Name`).
-   - В Studio (`RunService:IsStudio()`) права автоматически выдаются `Player1`, `Player2`, ..., `UserId <= 0` и `game.CreatorId`.
-   - Доступна команда `admin add/remove/list <username>` с авто-поиском `UserId` в Roblox, а также `version`, `stat`, `notify`, `speed`, `tp`, `heal`, `god`, `chrono`, `kick`, `resetdata`.
+   - Создатель игры (Game Creator — `game.CreatorId` для личных плейсов или владелец группы с рангом 255 для групповых плейсов) ВСЕГДА автоматически получает права администратора.
+   - В Studio (`RunService:IsStudio()`) права дополнительно автоматически выдаются тестовым игрокам `Player1`, `Player2`, ..., `UserId <= 0`.
+   - Доступна команда `admin add/remove/list <username>` с авто-поиском `UserId` в Roblox, а также `version`, `stat`, `notify`, `speed`, `tp`, `heal`, `god`, `quanta`, `kick`, `resetdata`.
 
 ---
 

@@ -5,9 +5,9 @@ High-performance, leak-free Luau game template for direct **Roblox Studio (MCP)*
 ## What's Inside
 - **Updateable Core (`TemplateCore_Shared` & `TemplateCore_Server`)**:
   - **Blink** — compiled buffer-based networking (`Reliable` + `Unreliable` batched channels)
-  - **Chrono** — 24Hz–60Hz buffer character replication with snapshot history (toggleable via `Configs.ChronoConfig`)
-  - **RollbackHitbox** — `--!native` zero-Part lag-compensated OBB/Sphere/Raycast hit validation
-  - **Cmdr (`F2`)** — admin console with auto-admin for `romapapajohns`, Studio test players (`Player1`, `Player2`, `CreatorId`), live `admin add/remove/list <username>`, `version`, `stat`, `notify`, `speed`, `tp`, `heal`, `god`, `chrono`, `kick`, `resetdata`
+  - **Quanta (v1.1.0)** — high-frequency delta-compressed character & entity replication (improved Chrono fork with proximity LOD, bit-packed custom fields, and lag-compensation history; toggleable via `Storage.QuantaConfig`)
+  - **RollbackHitbox** — `--!native` zero-Part lag-compensated OBB/Sphere/Raycast hit validation backed by Quanta history
+  - **Cmdr (`F2`)** — admin console with automatic admin for the game creator (place/group owner) and Studio test players (`Player1`, `Player2`), live `admin add/remove/list <username>`, `version`, `stat`, `notify`, `speed`, `tp`, `heal`, `god`, `quanta`, `kick`, `resetdata`
   - **ProfileStore + DataManager** — strict, leak-free persistence synced via Blink
   - **Packages**: `Trove`, `Signal`, `Observers`, `Promise`, `Spring`, `ObjectPool`, `SpatialZone`, `Shake`
   - **Utils & UI**: `UIController` (weak-table, leak-free), `Format`, `Tags`, `TagUtil`, `SoundService`, `VFXService`, `AnimationService`, `Chance`, `Cooldown`, `HighlightPool`, `ClientProfile`

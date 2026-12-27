@@ -52,7 +52,7 @@ local Version = table.freeze({
 	TemplateName = "roblox-game-template2",
 	Packages = table.freeze({
 		Blink = "1.0.0",
-		Chrono = "1.0.0",
+		Quanta = "1.1.0",
 		RollbackHitbox = "1.0.0",
 		Cmdr = "1.0.0",
 		ProfileStore = "1.0.0",
@@ -126,20 +126,6 @@ event ToggleRobuxOverlay {
 	data: boolean
 }
 
-event ChronoStateC2S {
-	from: Client,
-	type: Unreliable,
-	call: ManySync,
-	data: (f32, vector, f32)
-}
-
-event ChronoBatchS2C {
-	from: Server,
-	type: Unreliable,
-	call: ManySync,
-	data: buffer
-}
-
 event CmdrExecute {
 	from: Client,
 	type: Reliable,
@@ -162,8 +148,6 @@ local EVENT_ID = table.freeze({
 	ProfilePatch = 3,
 	RequestProfile = 4,
 	ToggleRobuxOverlay = 5,
-	ChronoStateC2S = 6,
-	ChronoBatchS2C = 7,
 	CmdrExecute = 8,
 	CmdrOutput = 9,
 	CustomBase = 32,
@@ -362,25 +346,6 @@ local function decodeBatch(buf: buffer, player: Player?)
 			local enabled = buffer.readu8(buf, cursor) == 1
 			cursor += 1
 			dispatch(id, enabled)
-		elseif id == EVENT_ID.ChronoStateC2S then
-			local ts = buffer.readf32(buf, cursor)
-			local pos = Vector3.new(
-				buffer.readf32(buf, cursor + 4),
-				buffer.readf32(buf, cursor + 8),
-				buffer.readf32(buf, cursor + 12)
-			)
-			local yaw = buffer.readf32(buf, cursor + 16)
-			cursor += 20
-			if player then
-				dispatch(id, player, ts, pos, yaw)
-			end
-		elseif id == EVENT_ID.ChronoBatchS2C then
-			local len = buffer.readu16(buf, cursor)
-			cursor += 2
-			local sub = buffer.create(len)
-			buffer.copy(sub, 0, buf, cursor, len)
-			cursor += len
-			dispatch(id, sub)
 		elseif id == EVENT_ID.CmdrExecute then
 			local cmdLine, c1 = readString(buf, cursor)
 			cursor = c1
@@ -536,12 +501,6 @@ function Blink.Server.ToggleRobuxOverlay(player: Player, enabled: boolean)
 	writeBool(w, enabled)
 end
 
-function Blink.Server.ChronoBatch(player: Player, snapshotBuf: buffer)
-	local w = getServerQueue(serverUnreliableQueues, player)
-	writeU8(w, EVENT_ID.ChronoBatchS2C)
-	writeBuffer(w, snapshotBuf)
-end
-
 function Blink.Server.CmdrOutput(player: Player, message: string, isError: boolean?)
 	local w = getServerQueue(serverReliableQueues, player)
 	writeU8(w, EVENT_ID.CmdrOutput)
@@ -554,10 +513,6 @@ function Blink.Server.OnRequestProfile(fn: (player: Player) -> ()): () -> ()
 	return addListener(EVENT_ID.RequestProfile, fn)
 end
 
-function Blink.Server.OnChronoState(fn: (player: Player, ts: number, pos: Vector3, yaw: number) -> ()): () -> ()
-	return addListener(EVENT_ID.ChronoStateC2S, fn)
-end
-
 function Blink.Server.OnCmdrExecute(fn: (player: Player, commandLine: string) -> ()): () -> ()
 	return addListener(EVENT_ID.CmdrExecute, fn)
 end
@@ -565,13 +520,6 @@ end
 -- Client -> Server senders
 function Blink.Client.RequestProfile()
 	writeU8(clientReliableQueue, EVENT_ID.RequestProfile)
-end
-
-function Blink.Client.SendChronoState(ts: number, pos: Vector3, yaw: number)
-	writeU8(clientUnreliableQueue, EVENT_ID.ChronoStateC2S)
-	writeF32(clientUnreliableQueue, ts)
-	writeVector3(clientUnreliableQueue, pos)
-	writeF32(clientUnreliableQueue, yaw)
 end
 
 function Blink.Client.CmdrExecute(commandLine: string)
@@ -594,10 +542,6 @@ end
 
 function Blink.Client.OnToggleRobuxOverlay(fn: (enabled: boolean) -> ()): () -> ()
 	return addListener(EVENT_ID.ToggleRobuxOverlay, fn)
-end
-
-function Blink.Client.OnChronoBatch(fn: (snapshotBuf: buffer) -> ()): () -> ()
-	return addListener(EVENT_ID.ChronoBatchS2C, fn)
 end
 
 function Blink.Client.OnCmdrOutput(fn: (message: string, isError: boolean) -> ()): () -> ()
@@ -645,285 +589,6 @@ end
 
 return Blink
 ]=])
-writeScript(sharedPkgs, "ModuleScript", "Chrono", [=[--!strict
---!native
---!optimize 2
-
---[[
-	Chrono (24Hz-60Hz Buffer Character Replication + Snapshot History)
-	- Controlled by ReplicatedStorage.Configs.ChronoConfig (Enabled = false by default)
-	- Uses Blink UnreliableRemoteEvent binary buffers (18 bytes per character snapshot)
-	- Exposes GetRewoundCFrame(player, targetTime) for zero-Part RollbackHitbox
-]]
-
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
-
-local Blink = require(script.Parent.Blink)
-local Trove = require(script.Parent.Trove)
-
-export type Snapshot = {
-	Time: number,
-	CFrame: CFrame,
-}
-
-local IS_SERVER = RunService:IsServer()
-local MAX_HISTORY = 64
-local ENTRY_BYTES = 18 -- u16 netId + f32 x + f32 y + f32 z + f32 yaw
-
-local Chrono = {
-	Enabled = false,
-	TickRate = 30,
-	InterpolationDelay = 0.06,
-	MaxHistorySeconds = 1.0,
-	ProximityRadius = 250,
-	_trove = Trove.new(),
-	_started = false,
-}
-
--- Server state
-local playerToNetId: { [Player]: number } = {}
-local netIdToPlayer: { [number]: Player } = {}
-local nextNetId = 1
-local history: { [Player]: { Snapshot } } = {}
-local lastSentPos: { [Player]: Vector3 } = {}
-
--- Client state
-local remoteBuffers: { [number]: { Snapshot } } = {}
-
-local function loadConfig()
-	local configs = ReplicatedStorage:FindFirstChild("Storage") or ReplicatedStorage:FindFirstChild("Configs")
-	local mod = configs and configs:FindFirstChild("ChronoConfig")
-	if mod and mod:IsA("ModuleScript") then
-		local ok, cfg = pcall(require, mod)
-		if ok and typeof(cfg) == "table" then
-			Chrono.Enabled = cfg.Enabled == true
-			Chrono.TickRate = math.clamp(cfg.TickRate or 30, 24, 60)
-			Chrono.InterpolationDelay = cfg.InterpolationDelay or 0.06
-			Chrono.MaxHistorySeconds = cfg.MaxHistorySeconds or 1.0
-			Chrono.ProximityRadius = cfg.ProximityRadius or 250
-		end
-	end
-end
-
-local function pushHistory(player: Player, timestamp: number, cf: CFrame)
-	local ring = history[player]
-	if not ring then
-		ring = {}
-		history[player] = ring
-	end
-	table.insert(ring, { Time = timestamp, CFrame = cf })
-	if #ring > MAX_HISTORY then
-		table.remove(ring, 1)
-	end
-end
-
-function Chrono:GetRewoundCFrame(player: Player, targetTime: number): CFrame?
-	local ring = history[player]
-	if not ring or #ring == 0 then
-		local char = player.Character
-		local hrp = char and char:FindFirstChild("HumanoidRootPart")
-		return if hrp and hrp:IsA("BasePart") then hrp.CFrame else nil
-	end
-
-	local n = #ring
-	if targetTime <= ring[1].Time then
-		return ring[1].CFrame
-	end
-	if targetTime >= ring[n].Time then
-		return ring[n].CFrame
-	end
-
-	for i = n - 1, 1, -1 do
-		local a = ring[i]
-		local b = ring[i + 1]
-		if targetTime >= a.Time and targetTime <= b.Time then
-			local span = b.Time - a.Time
-			local alpha = if span > 1e-5 then (targetTime - a.Time) / span else 0
-			return a.CFrame:Lerp(b.CFrame, alpha)
-		end
-	end
-	return ring[n].CFrame
-end
-
-function Chrono:SetEnabled(enabled: boolean)
-	if self.Enabled == enabled then
-		return
-	end
-	self.Enabled = enabled
-	if enabled and not self._started then
-		self:Start()
-	elseif not enabled and self._started then
-		self:Stop()
-	end
-end
-
-function Chrono:Stop()
-	self._started = false
-	self._trove:Clean()
-end
-
-function Chrono:Start()
-	loadConfig()
-	if not self.Enabled or self._started then
-		return
-	end
-	self._started = true
-
-	local tickInterval = 1 / self.TickRate
-	local accum = 0
-
-	if IS_SERVER then
-		local function assignId(plr: Player)
-			if not playerToNetId[plr] then
-				local id = nextNetId
-				nextNetId += 1
-				playerToNetId[plr] = id
-				netIdToPlayer[id] = plr
-				plr:SetAttribute("_ChronoNetId", id)
-			end
-		end
-
-		for _, plr in Players:GetPlayers() do
-			assignId(plr)
-		end
-		self._trove:Connect(Players.PlayerAdded, assignId)
-		self._trove:Connect(Players.PlayerRemoving, function(plr: Player)
-			local id = playerToNetId[plr]
-			if id then
-				netIdToPlayer[id] = nil
-				playerToNetId[plr] = nil
-			end
-			history[plr] = nil
-			lastSentPos[plr] = nil
-		end)
-
-		self._trove:Add(Blink.Server.OnChronoState(function(plr: Player, _clientTs: number, pos: Vector3, yaw: number)
-			local now = workspace:GetServerTimeNow()
-			local cf = CFrame.new(pos) * CFrame.Angles(0, yaw, 0)
-			pushHistory(plr, now, cf)
-		end))
-
-		self._trove:Connect(RunService.Heartbeat, function(dt: number)
-			accum += dt
-			if accum < tickInterval then
-				return
-			end
-			accum = 0
-
-			local now = workspace:GetServerTimeNow()
-			local players = Players:GetPlayers()
-			local activeEntries: { { id: number, pos: Vector3, yaw: number, plr: Player } } = {}
-
-			for _, plr in players do
-				local id = playerToNetId[plr]
-				local char = plr.Character
-				local hrp = char and char:FindFirstChild("HumanoidRootPart")
-				if id and hrp and hrp:IsA("BasePart") then
-					local pos = hrp.Position
-					local _, yaw, _ = hrp.CFrame:ToEulerAnglesYXZ()
-					pushHistory(plr, now, hrp.CFrame)
-					local prev = lastSentPos[plr]
-					if not prev or (pos - prev).Magnitude > 0.02 then
-						lastSentPos[plr] = pos
-						table.insert(activeEntries, { id = id, pos = pos, yaw = yaw, plr = plr })
-					end
-				end
-			end
-
-			if #activeEntries == 0 then
-				return
-			end
-
-			local radiusSq = self.ProximityRadius * self.ProximityRadius
-			for _, receiver in players do
-				local rChar = receiver.Character
-				local rHrp = rChar and rChar:FindFirstChild("HumanoidRootPart")
-				local rPos = if rHrp and rHrp:IsA("BasePart") then rHrp.Position else nil
-
-				local count = 0
-				local filtered: { { id: number, pos: Vector3, yaw: number } } = {}
-				for _, entry in activeEntries do
-					if entry.plr ~= receiver then
-						if not rPos or (entry.pos - rPos).Magnitude ^ 2 <= radiusSq then
-							count += 1
-							table.insert(filtered, entry)
-						end
-					end
-				end
-
-				if count > 0 then
-					local buf = buffer.create(4 + count * ENTRY_BYTES)
-					buffer.writef32(buf, 0, now)
-					local offset = 4
-					for _, e in filtered do
-						buffer.writeu16(buf, offset, e.id)
-						buffer.writef32(buf, offset + 2, e.pos.X)
-						buffer.writef32(buf, offset + 6, e.pos.Y)
-						buffer.writef32(buf, offset + 10, e.pos.Z)
-						buffer.writef32(buf, offset + 14, e.yaw)
-						offset += ENTRY_BYTES
-					end
-					Blink.Server.ChronoBatch(receiver, buf)
-				end
-			end
-		end)
-	else
-		local localPlayer = Players.LocalPlayer
-		self._trove:Add(Blink.Client.OnChronoBatch(function(buf: buffer)
-			local len = buffer.len(buf)
-			if len < 4 then
-				return
-			end
-			local serverTs = buffer.readf32(buf, 0)
-			local offset = 4
-			while offset + ENTRY_BYTES <= len do
-				local netId = buffer.readu16(buf, offset)
-				local x = buffer.readf32(buf, offset + 2)
-				local y = buffer.readf32(buf, offset + 6)
-				local z = buffer.readf32(buf, offset + 10)
-				local yaw = buffer.readf32(buf, offset + 14)
-				offset += ENTRY_BYTES
-
-				local list = remoteBuffers[netId]
-				if not list then
-					list = {}
-					remoteBuffers[netId] = list
-				end
-				table.insert(list, { Time = serverTs, CFrame = CFrame.new(x, y, z) * CFrame.Angles(0, yaw, 0) })
-				if #list > 16 then
-					table.remove(list, 1)
-				end
-			end
-		end))
-
-		self._trove:Connect(RunService.Heartbeat, function(dt: number)
-			accum += dt
-			if accum < tickInterval then
-				return
-			end
-			accum = 0
-			local char = localPlayer.Character
-			local hrp = char and char:FindFirstChild("HumanoidRootPart")
-			if hrp and hrp:IsA("BasePart") then
-				local _, yaw, _ = hrp.CFrame:ToEulerAnglesYXZ()
-				Blink.Client.SendChronoState(workspace:GetServerTimeNow(), hrp.Position, yaw)
-			end
-		end)
-	end
-end
-
-function Chrono:GetStatus(): { Enabled: boolean, TickRate: number, Started: boolean }
-	return {
-		Enabled = self.Enabled,
-		TickRate = self.TickRate,
-		Started = self._started,
-	}
-end
-
-return Chrono
-]=])
 writeScript(sharedPkgs, "ModuleScript", "CmdrClient", [=[--!strict
 --!optimize 2
 
@@ -937,7 +602,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Blink = require(script.Parent.Blink)
-local Chrono = require(script.Parent.Chrono)
+local Quanta = require(script.Parent.Quanta)
 local Trove = require(script.Parent.Trove)
 local Format = require(ReplicatedStorage.Utils.Format)
 local Version = require(ReplicatedStorage.Utils.Version)
@@ -962,7 +627,7 @@ local COMMAND_DEFS: { CommandDef } = {
 	{ name = "cls", desc = "Clear console output.", args = {} },
 	{ name = "resetui", desc = "Reset console size and center position.", args = {} },
 	{ name = "center", desc = "Reset console size and center position.", args = {} },
-	{ name = "version", desc = "Show TemplateCore version and Chrono status.", args = {} },
+	{ name = "version", desc = "Show TemplateCore version and Quanta status.", args = {} },
 	{ name = "admin", desc = "Grant, revoke, or list server admins.", args = {
 		{ name = "Action", kind = "enum", desc = "Admin operation to perform.", choices = { "add", "remove", "list" } },
 		{ name = "Username", kind = "player", desc = "Target Roblox username." },
@@ -992,8 +657,8 @@ local COMMAND_DEFS: { CommandDef } = {
 	{ name = "god", desc = "Toggle godmode (infinite health).", args = {
 		{ name = "Player", kind = "player", desc = "Target player (defaults to me)." },
 	} },
-	{ name = "chrono", desc = "Toggle or inspect Chrono replication.", args = {
-		{ name = "Mode", kind = "enum", desc = "Chrono action.", choices = { "status", "on", "off" } },
+	{ name = "quanta", desc = "Toggle or inspect Quanta replication.", args = {
+		{ name = "Mode", kind = "enum", desc = "Quanta action.", choices = { "status", "on", "off" } },
 	} },
 	{ name = "kick", desc = "Kick a player from the server.", args = {
 		{ name = "Player", kind = "player", desc = "Player to kick." },
@@ -1130,7 +795,10 @@ function CmdrClient:_runFastfetch()
 	local pingMs = math.round(lp:GetNetworkPing() * 1000)
 	local memMb = math.round(Stats:GetTotalMemoryUsageMb())
 	local envName = if RunService:IsStudio() then "Roblox Studio" else "Roblox Client"
-	local chronoState = if Chrono.Enabled then string.format("ON (%dHz)", Chrono.TickRate) else "OFF"
+	local quantaRunning = ReplicatedStorage:GetAttribute("_QuantaRunning") == true
+	local quantaState = if quantaRunning
+		then string.format("v%s ON (%d entities)", Quanta.Version, #Quanta.GetEntities())
+		else string.format("v%s OFF", Quanta.Version)
 	local header = string.format("%s@roblox", string.lower(lp.Name))
 	local sep = string.rep("-", #header)
 
@@ -1144,7 +812,7 @@ function CmdrClient:_runFastfetch()
 		string.format('<font color="#4DA6FF"><b>FPS</b></font>: %d fps  |  <font color="#4DA6FF"><b>Ping</b></font>: %d ms', self._fps, pingMs),
 		string.format('<font color="#4DA6FF"><b>Memory</b></font>: %d MB  |  <font color="#4DA6FF"><b>Instances</b></font>: %s', memMb, Format.Commas(Stats.InstanceCount)),
 		string.format('<font color="#4DA6FF"><b>Resolution</b></font>: %dx%d', math.round(vp.X), math.round(vp.Y)),
-		string.format('<font color="#4DA6FF"><b>Net / Rep</b></font>: Blink + Chrono %s', chronoState),
+		string.format('<font color="#4DA6FF"><b>Net / Rep</b></font>: Blink + Quanta %s', quantaState),
 		string.format('<font color="#4DA6FF"><b>Uptime</b></font>: %s', Format.Time(Workspace.DistributedGameTime)),
 		'<font color="#FFFFFF">в–€в–€в–€</font><font color="#4DA6FF">в–€в–€в–€</font><font color="#55EB82">в–€в–€в–€</font><font color="#E5C542">в–€в–€в–€</font><font color="#FF5F5F">в–€в–€в–€</font><font color="#B478FF">в–€в–€в–€</font>',
 	}
@@ -2693,6 +2361,7 @@ end
 
 return Trove
 ]])
+local oldChrono = sharedPkgs:FindFirstChild("Chrono"); if oldChrono then oldChrono:Destroy() end
 writeScript(sharedUtils, "ModuleScript", "AnimationService", [[--!strict
 --!optimize 2
 
@@ -2968,18 +2637,13 @@ end
 
 return HighlightPool
 ]])
-writeScript(sharedUtils, "ModuleScript", "RollbackHitbox", [=[--!strict
+writeScript(sharedUtils, "ModuleScript", "RollbackHitbox", [[--!strict
 --!native
 --!optimize 2
 
---[[
-	RollbackHitbox вЂ” Zero-Part Lag-Compensated Hit Validation
-	- Pure math OBB / Sphere / Raycast against Chrono rewound character CFrames
-	- Never creates physical Parts (zero physics/GC overhead)
-]]
-
 local Players = game:GetService("Players")
-local Chrono = require(game:GetService("ReplicatedStorage").Packages.Chrono)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Quanta = require(ReplicatedStorage.Packages.Quanta)
 
 export type HitResult = {
 	Player: Player,
@@ -2995,13 +2659,21 @@ local RollbackHitbox = {}
 
 local function getRewindTime(attacker: Player): number
 	local ping = math.clamp(attacker:GetNetworkPing(), 0, MAX_PING_COMPENSATION)
-	return workspace:GetServerTimeNow() - ping
+	local now = if ReplicatedStorage:GetAttribute("_QuantaRunning") == true
+		then Quanta.ServerTime()
+		else workspace:GetServerTimeNow()
+	return now - ping
 end
 
 local function getTargetCFrame(target: Player, rewindTime: number): CFrame?
-	local rewound = Chrono:GetRewoundCFrame(target, rewindTime)
-	if rewound then
-		return rewound
+	if Quanta.IsServer and ReplicatedStorage:GetAttribute("_QuantaRunning") == true then
+		local entity = Quanta.GetFromPlayer(target)
+		if entity then
+			local rewound = Quanta.GetAtTime(entity, rewindTime)
+			if rewound then
+				return rewound
+			end
+		end
 	end
 	local char = target.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -3159,7 +2831,7 @@ function RollbackHitbox.Raycast(attacker: Player, origin: Vector3, direction: Ve
 end
 
 return RollbackHitbox
-]=])
+]])
 writeScript(sharedUtils, "ModuleScript", "SoundService", [[--!strict
 --!optimize 2
 
@@ -3621,22 +3293,15 @@ end
 
 return UIController
 ]=])
-writeScript(serverPkgs, "ModuleScript", "Cmdr", [=[--!strict
+writeScript(serverPkgs, "ModuleScript", "Cmdr", [[--!strict
 --!optimize 2
-
---[[
-	Cmdr Server Engine (TemplateCore v1.0.0)
-	- Transport: Blink (zero extra RemoteEvents)
-	- Auto-admin: romapapajohns (UserId + Name), Studio test players (Player1, Player2, UserId <= 0, CreatorId)
-	- Built-in commands: help, version, admin, stat, notify, speed, tp, heal, god, chrono, kick, resetdata
-]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Blink = require(ReplicatedStorage.Packages.Blink)
-local Chrono = require(ReplicatedStorage.Packages.Chrono)
+local Quanta = require(ReplicatedStorage.Packages.Quanta)
 local Trove = require(ReplicatedStorage.Packages.Trove)
 local Version = require(ReplicatedStorage.Utils.Version)
 
@@ -3652,6 +3317,7 @@ local Cmdr = {
 	_commands = {} :: { [string]: CommandDef },
 	_adminUserIds = {} :: { [number]: boolean },
 	_adminUsernames = {} :: { [string]: boolean },
+	_creatorCache = {} :: { [number]: boolean },
 	_trove = Trove.new(),
 	_dataManager = nil :: any,
 }
@@ -3665,6 +3331,45 @@ local function resolveUserId(username: string): number?
 		return Players:GetUserIdFromNameAsync(username)
 	end)
 	return if ok and typeof(uid) == "number" then uid else nil
+end
+
+local function loadQuantaOptions(): { [string]: any }
+	local configs = ReplicatedStorage:FindFirstChild("Storage") or ReplicatedStorage:FindFirstChild("Configs")
+	local mod = configs and configs:FindFirstChild("QuantaConfig")
+	local opts: { [string]: any } = { players = true, rate = 30 }
+	if mod and mod:IsA("ModuleScript") then
+		local ok, cfg = pcall(require, mod)
+		if ok and typeof(cfg) == "table" then
+			table.clear(opts)
+			for k, v in cfg do
+				if k ~= "Enabled" then
+					opts[k] = v
+				end
+			end
+		end
+	end
+	return opts
+end
+
+function Cmdr:IsCreator(player: Player): boolean
+	if game.CreatorId <= 0 then
+		return false
+	end
+	if game.CreatorType == Enum.CreatorType.User then
+		return player.UserId == game.CreatorId
+	elseif game.CreatorType == Enum.CreatorType.Group then
+		local cached = self._creatorCache[player.UserId]
+		if cached ~= nil then
+			return cached
+		end
+		local ok, rank = pcall(function()
+			return player:GetRankInGroup(game.CreatorId)
+		end)
+		local result = ok and typeof(rank) == "number" and rank >= 255
+		self._creatorCache[player.UserId] = result
+		return result
+	end
+	return false
 end
 
 function Cmdr:AddAdminByUsername(username: string): (boolean, number?)
@@ -3683,23 +3388,31 @@ end
 
 function Cmdr:RemoveAdminByUsername(username: string): boolean
 	local lower = normalize(username)
-	if lower == "romapapajohns" then
+	local uid = resolveUserId(username)
+	if game.CreatorId > 0 and game.CreatorType == Enum.CreatorType.User and uid == game.CreatorId then
 		return false
 	end
+	for _, plr in Players:GetPlayers() do
+		if (normalize(plr.Name) == lower or (uid and plr.UserId == uid)) and self:IsCreator(plr) then
+			return false
+		end
+	end
 	self._adminUsernames[lower] = nil
-	local uid = resolveUserId(username)
 	if uid then
 		self._adminUserIds[uid] = nil
 	end
 	for _, plr in Players:GetPlayers() do
 		if normalize(plr.Name) == lower or (uid and plr.UserId == uid) then
-			plr:SetAttribute("IsAdmin", false)
+			plr:SetAttribute("IsAdmin", self:IsAdmin(plr))
 		end
 	end
 	return true
 end
 
 function Cmdr:IsAdmin(player: Player): boolean
+	if self:IsCreator(player) then
+		return true
+	end
 	if self._adminUserIds[player.UserId] then
 		return true
 	end
@@ -3707,7 +3420,7 @@ function Cmdr:IsAdmin(player: Player): boolean
 		return true
 	end
 	if RunService:IsStudio() then
-		if player.UserId <= 0 or player.UserId == game.CreatorId then
+		if player.UserId <= 0 then
 			return true
 		end
 		if string.match(player.Name, "^Player%d+$") then
@@ -3797,12 +3510,19 @@ function Cmdr:RegisterDefaultCommands()
 	self:RegisterCommand({
 		Name = "version",
 		Aliases = { "ver" },
-		Description = "Show TemplateCore version and status",
+		Description = "Show TemplateCore version and Quanta status",
 		Usage = "version",
 		Run = function()
 			local sharedV = ReplicatedStorage.Packages:GetAttribute("Version") or Version.Version
-			return true, string.format("TemplateCore v%s (build %s) | Chrono: %s (%dHz)",
-				tostring(sharedV), Version.BuildDate, tostring(Chrono.Enabled), Chrono.TickRate)
+			local running = ReplicatedStorage:GetAttribute("_QuantaRunning") == true
+			return true, string.format(
+				"TemplateCore v%s (build %s) | Quanta v%s: %s (%d entities)",
+				tostring(sharedV),
+				Version.BuildDate,
+				Quanta.Version,
+				if running then "ON" else "OFF",
+				#Quanta.GetEntities()
+			)
 		end,
 	})
 
@@ -3818,7 +3538,8 @@ function Cmdr:RegisterDefaultCommands()
 					table.insert(list, name)
 				end
 				table.sort(list)
-				return true, "Admins: " .. table.concat(list, ", ")
+				local extra = if #list > 0 then table.concat(list, ", ") else "none"
+				return true, "Admins (Game Creator always included): " .. extra
 			elseif action == "add" then
 				local target = args[2]
 				if not target then
@@ -3833,7 +3554,7 @@ function Cmdr:RegisterDefaultCommands()
 				end
 				local ok = self:RemoveAdminByUsername(target)
 				if not ok then
-					return false, "Cannot remove root admin romapapajohns"
+					return false, "Cannot remove the game creator"
 				end
 				return true, string.format("Removed admin '%s'", target)
 			end
@@ -3981,21 +3702,34 @@ function Cmdr:RegisterDefaultCommands()
 	})
 
 	self:RegisterCommand({
-		Name = "chrono",
-		Description = "Toggle or inspect Chrono replication",
-		Usage = "chrono <on|off|status>",
+		Name = "quanta",
+		Description = "Toggle or inspect Quanta replication",
+		Usage = "quanta <status|on|off>",
 		Run = function(_, args)
 			local op = normalize(args[1] or "status")
+			local running = ReplicatedStorage:GetAttribute("_QuantaRunning") == true
 			if op == "on" then
-				Chrono:SetEnabled(true)
-				return true, string.format("Chrono ENABLED (%dHz)", Chrono.TickRate)
+				if not running then
+					Quanta.Start(loadQuantaOptions())
+					ReplicatedStorage:SetAttribute("_QuantaRunning", true)
+				end
+				return true, string.format("Quanta v%s ENABLED (%d entities)", Quanta.Version, #Quanta.GetEntities())
 			elseif op == "off" then
-				Chrono:SetEnabled(false)
-				return true, "Chrono DISABLED"
+				if running then
+					Quanta.Destroy()
+					ReplicatedStorage:SetAttribute("_QuantaRunning", false)
+				end
+				return true, "Quanta DISABLED"
 			end
-			local s = Chrono:GetStatus()
-			return true, string.format("Chrono: Enabled=%s, Started=%s, TickRate=%dHz",
-				tostring(s.Enabled), tostring(s.Started), s.TickRate)
+			local stats = Quanta.GetStats()
+			return true, string.format(
+				"Quanta v%s | Running=%s | Entities=%d | Packets=%d | Bytes=%d",
+				Quanta.Version,
+				tostring(running),
+				#Quanta.GetEntities(),
+				stats.packets or 0,
+				stats.bytes or 0
+			)
 		end,
 	})
 
@@ -4032,12 +3766,6 @@ end
 function Cmdr:Init(dataManager: any?)
 	self._dataManager = dataManager
 
-	-- Always register root admin romapapajohns
-	task.spawn(function()
-		self:AddAdminByUsername("romapapajohns")
-	end)
-
-	-- Load extra admins from ReplicatedStorage.Configs.AdminConfig if present
 	local configs = ReplicatedStorage:FindFirstChild("Storage") or ReplicatedStorage:FindFirstChild("Configs")
 	local adminCfgMod = configs and configs:FindFirstChild("AdminConfig")
 	if adminCfgMod and adminCfgMod:IsA("ModuleScript") then
@@ -4056,12 +3784,20 @@ function Cmdr:Init(dataManager: any?)
 	self:RegisterDefaultCommands()
 
 	local function tagPlayer(plr: Player)
-		plr:SetAttribute("IsAdmin", self:IsAdmin(plr))
+		task.spawn(function()
+			local isAdmin = self:IsAdmin(plr)
+			if plr.Parent then
+				plr:SetAttribute("IsAdmin", isAdmin)
+			end
+		end)
 	end
 	for _, plr in Players:GetPlayers() do
 		tagPlayer(plr)
 	end
 	self._trove:Connect(Players.PlayerAdded, tagPlayer)
+	self._trove:Connect(Players.PlayerRemoving, function(plr: Player)
+		self._creatorCache[plr.UserId] = nil
+	end)
 
 	self._trove:Add(Blink.Server.OnCmdrExecute(function(player: Player, commandLine: string)
 		if not self:IsAdmin(player) then
@@ -4089,35 +3825,67 @@ function Cmdr:Init(dataManager: any?)
 end
 
 function Cmdr:Destroy()
+	table.clear(self._creatorCache)
 	self._trove:Clean()
 end
 
 return Cmdr
-]=])
+]])
 writeScript(serverServices, "ModuleScript", "AdminService", [[--!strict
 --!optimize 2
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Chrono = require(ReplicatedStorage.Packages.Chrono)
+local Quanta = require(ReplicatedStorage.Packages.Quanta)
 
 local Cmdr = require(script:WaitForChild("Cmdr"))
 local DataManager = require(script.Parent.DataManager)
 
 local AdminService = {
 	Priority = 95,
+	_quantaStarted = false,
 }
+
+local function loadQuantaConfig(): (boolean, { [string]: any }?)
+	local configs = ReplicatedStorage:FindFirstChild("Storage") or ReplicatedStorage:FindFirstChild("Configs")
+	local mod = configs and configs:FindFirstChild("QuantaConfig")
+	if mod and mod:IsA("ModuleScript") then
+		local ok, cfg = pcall(require, mod)
+		if ok and typeof(cfg) == "table" then
+			local enabled = cfg.Enabled == true
+			local opts: { [string]: any } = {}
+			for k, v in cfg do
+				if k ~= "Enabled" then
+					opts[k] = v
+				end
+			end
+			return enabled, opts
+		end
+	end
+	return false, nil
+end
 
 function AdminService:Init()
 	Cmdr:Init(DataManager)
 end
 
 function AdminService:Start()
-	Chrono:Start()
+	local enabled, opts = loadQuantaConfig()
+	if enabled then
+		Quanta.Start(opts)
+		self._quantaStarted = true
+		ReplicatedStorage:SetAttribute("_QuantaRunning", true)
+	else
+		ReplicatedStorage:SetAttribute("_QuantaRunning", false)
+	end
 end
 
 function AdminService:Destroy()
 	Cmdr:Destroy()
-	Chrono:Stop()
+	if self._quantaStarted or ReplicatedStorage:GetAttribute("_QuantaRunning") == true then
+		Quanta.Destroy()
+		self._quantaStarted = false
+		ReplicatedStorage:SetAttribute("_QuantaRunning", false)
+	end
 end
 
 return AdminService
@@ -4550,15 +4318,32 @@ if not localPlayer:GetAttribute("DataLoaded") then localPlayer:GetAttributeChang
 
 local Version = require(ReplicatedStorage:WaitForChild("Utils"):WaitForChild("Version"))
 local CmdrClient = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("CmdrClient"))
-local Chrono = require(ReplicatedStorage.Packages:WaitForChild("Chrono"))
+local Quanta = require(ReplicatedStorage.Packages:WaitForChild("Quanta"))
 local ModulesFolder = ReplicatedFirst:WaitForChild("Modules")
+
+local function startQuantaIfEnabled()
+	local configs = ReplicatedStorage:FindFirstChild("Storage") or ReplicatedStorage:FindFirstChild("Configs")
+	local mod = configs and configs:FindFirstChild("QuantaConfig")
+	if mod and mod:IsA("ModuleScript") then
+		local ok, cfg = pcall(require, mod)
+		if ok and typeof(cfg) == "table" and cfg.Enabled == true then
+			local opts: { [string]: any } = {}
+			for k, v in cfg do
+				if k ~= "Enabled" then
+					opts[k] = v
+				end
+			end
+			Quanta.Start(opts)
+		end
+	end
+end
 
 type LoadedEntry = { Name: string, Priority: number, Module: { [string]: any } }
 
 local function bootClient()
 	local t0 = os.clock()
 	CmdrClient:Init()
-	Chrono:Start()
+	startQuantaIfEnabled()
 
 	local entries: { LoadedEntry } = {}
 	for _, child in ModulesFolder:GetDescendants() do

@@ -12,15 +12,32 @@ if not localPlayer:GetAttribute("DataLoaded") then localPlayer:GetAttributeChang
 
 local Version = require(ReplicatedStorage:WaitForChild("Utils"):WaitForChild("Version"))
 local CmdrClient = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("CmdrClient"))
-local Chrono = require(ReplicatedStorage.Packages:WaitForChild("Chrono"))
+local Quanta = require(ReplicatedStorage.Packages:WaitForChild("Quanta"))
 local ModulesFolder = ReplicatedFirst:WaitForChild("Modules")
+
+local function startQuantaIfEnabled()
+	local configs = ReplicatedStorage:FindFirstChild("Storage") or ReplicatedStorage:FindFirstChild("Configs")
+	local mod = configs and configs:FindFirstChild("QuantaConfig")
+	if mod and mod:IsA("ModuleScript") then
+		local ok, cfg = pcall(require, mod)
+		if ok and typeof(cfg) == "table" and cfg.Enabled == true then
+			local opts: { [string]: any } = {}
+			for k, v in cfg do
+				if k ~= "Enabled" then
+					opts[k] = v
+				end
+			end
+			Quanta.Start(opts)
+		end
+	end
+end
 
 type LoadedEntry = { Name: string, Priority: number, Module: { [string]: any } }
 
 local function bootClient()
 	local t0 = os.clock()
 	CmdrClient:Init()
-	Chrono:Start()
+	startQuantaIfEnabled()
 
 	local entries: { LoadedEntry } = {}
 	for _, child in ModulesFolder:GetDescendants() do

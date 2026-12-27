@@ -20,14 +20,13 @@
     "StarterGui.MainGUI"
   ],
   "admins": {
-    "usernames": [
-      "romapapajohns"
-    ],
-    "allowStudioTestPlayers": true
+    "allowGameCreator": true,
+    "allowStudioTestPlayers": true,
+    "usernames": []
   },
   "packages": {
     "Blink": { "version": "1.0.0", "upstream": "https://github.com/1Axen/blink", "target": "TemplateCore_Shared.Packages.Blink" },
-    "Chrono": { "version": "1.0.0", "upstream": "https://github.com/YetAnotherClown/Chrono", "target": "TemplateCore_Shared.Packages.Chrono" },
+    "Quanta": { "version": "1.1.0", "upstream": "fork-of-chrono", "target": "TemplateCore_Shared.Packages.Quanta" },
     "RollbackHitbox": { "version": "1.0.0", "upstream": "internal-native", "target": "TemplateCore_Shared.Utils.RollbackHitbox" },
     "Cmdr": { "version": "1.0.0", "upstream": "https://github.com/evaera/Cmdr", "target": "TemplateCore_Server.Packages.Cmdr" },
     "ProfileStore": { "version": "1.0.0", "upstream": "https://github.com/MadStudioRoblox/ProfileStore", "target": "TemplateCore_Server.Packages.ProfileStore" },
@@ -44,7 +43,7 @@
     {
       "version": "1.0.0",
       "date": "2026-12-06",
-      "notes": "Initial release: Blink buffer networking, Chrono 24-60Hz replication (toggleable), native RollbackHitbox, Cmdr with romapapajohns + Studio test admins, ProfileStore DataManager, leak-free UIController + MainGUI, deterministic Load bootstrappers."
+      "notes": "Initial release: Blink buffer networking, Quanta high-frequency delta-compressed replication (improved Chrono fork, toggleable), native RollbackHitbox, Cmdr with automatic game creator + Studio test admins, ProfileStore DataManager, leak-free UIController + MainGUI, deterministic Load bootstrappers."
     }
   ]
 }

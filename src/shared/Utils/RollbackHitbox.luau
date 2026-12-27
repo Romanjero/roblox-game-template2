@@ -2,14 +2,9 @@
 --!native
 --!optimize 2
 
---[[
-	RollbackHitbox — Zero-Part Lag-Compensated Hit Validation
-	- Pure math OBB / Sphere / Raycast against Chrono rewound character CFrames
-	- Never creates physical Parts (zero physics/GC overhead)
-]]
-
 local Players = game:GetService("Players")
-local Chrono = require(game:GetService("ReplicatedStorage").Packages.Chrono)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Quanta = require(ReplicatedStorage.Packages.Quanta)
 
 export type HitResult = {
 	Player: Player,
@@ -25,13 +20,21 @@ local RollbackHitbox = {}
 
 local function getRewindTime(attacker: Player): number
 	local ping = math.clamp(attacker:GetNetworkPing(), 0, MAX_PING_COMPENSATION)
-	return workspace:GetServerTimeNow() - ping
+	local now = if ReplicatedStorage:GetAttribute("_QuantaRunning") == true
+		then Quanta.ServerTime()
+		else workspace:GetServerTimeNow()
+	return now - ping
 end
 
 local function getTargetCFrame(target: Player, rewindTime: number): CFrame?
-	local rewound = Chrono:GetRewoundCFrame(target, rewindTime)
-	if rewound then
-		return rewound
+	if Quanta.IsServer and ReplicatedStorage:GetAttribute("_QuantaRunning") == true then
+		local entity = Quanta.GetFromPlayer(target)
+		if entity then
+			local rewound = Quanta.GetAtTime(entity, rewindTime)
+			if rewound then
+				return rewound
+			end
+		end
 	end
 	local char = target.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")

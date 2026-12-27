@@ -64,6 +64,16 @@ phase("Deploy External Libs")
 await deploy_large(SRC / "server/Packages/ProfileStore.luau", 'local target = ensureFolder(ensureFolder(ServerScriptService, "TemplateCore_Server"), "Packages")', "ProfileStore")
 await deploy_large(SRC / "shared/Packages/Promise.luau", 'local target = ensureFolder(ensureFolder(ReplicatedStorage, "TemplateCore_Shared"), "Packages")', "Promise")
 
+quanta_dir = SRC / "shared/Packages/Quanta"
+if (quanta_dir / "init.luau").exists():
+    quanta_parent = 'local target = ensureFolder(ensureFolder(ReplicatedStorage, "TemplateCore_Shared"), "Packages")'
+    await deploy_large(quanta_dir / "init.luau", quanta_parent, "Quanta")
+    quanta_child_target = 'local target = ensureFolder(ensureFolder(ReplicatedStorage, "TemplateCore_Shared"), "Packages"):WaitForChild("Quanta")'
+    for sub in sorted(quanta_dir.glob("*.luau")):
+        if sub.name == "init.luau":
+            continue
+        await deploy_large(sub, quanta_child_target, sub.stem)
+
 phase("Deploy TemplateCore")
 items = [
     (SRC / "shared/Version.luau", "coreShared", "ModuleScript", "Version"),

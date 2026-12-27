@@ -11,7 +11,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Blink = require(script.Parent.Blink)
-local Chrono = require(script.Parent.Chrono)
+local Quanta = require(script.Parent.Quanta)
 local Trove = require(script.Parent.Trove)
 local Format = require(ReplicatedStorage.Utils.Format)
 local Version = require(ReplicatedStorage.Utils.Version)
@@ -36,7 +36,7 @@ local COMMAND_DEFS: { CommandDef } = {
 	{ name = "cls", desc = "Clear console output.", args = {} },
 	{ name = "resetui", desc = "Reset console size and center position.", args = {} },
 	{ name = "center", desc = "Reset console size and center position.", args = {} },
-	{ name = "version", desc = "Show TemplateCore version and Chrono status.", args = {} },
+	{ name = "version", desc = "Show TemplateCore version and Quanta status.", args = {} },
 	{ name = "admin", desc = "Grant, revoke, or list server admins.", args = {
 		{ name = "Action", kind = "enum", desc = "Admin operation to perform.", choices = { "add", "remove", "list" } },
 		{ name = "Username", kind = "player", desc = "Target Roblox username." },
@@ -66,8 +66,8 @@ local COMMAND_DEFS: { CommandDef } = {
 	{ name = "god", desc = "Toggle godmode (infinite health).", args = {
 		{ name = "Player", kind = "player", desc = "Target player (defaults to me)." },
 	} },
-	{ name = "chrono", desc = "Toggle or inspect Chrono replication.", args = {
-		{ name = "Mode", kind = "enum", desc = "Chrono action.", choices = { "status", "on", "off" } },
+	{ name = "quanta", desc = "Toggle or inspect Quanta replication.", args = {
+		{ name = "Mode", kind = "enum", desc = "Quanta action.", choices = { "status", "on", "off" } },
 	} },
 	{ name = "kick", desc = "Kick a player from the server.", args = {
 		{ name = "Player", kind = "player", desc = "Player to kick." },
@@ -204,7 +204,10 @@ function CmdrClient:_runFastfetch()
 	local pingMs = math.round(lp:GetNetworkPing() * 1000)
 	local memMb = math.round(Stats:GetTotalMemoryUsageMb())
 	local envName = if RunService:IsStudio() then "Roblox Studio" else "Roblox Client"
-	local chronoState = if Chrono.Enabled then string.format("ON (%dHz)", Chrono.TickRate) else "OFF"
+	local quantaRunning = ReplicatedStorage:GetAttribute("_QuantaRunning") == true
+	local quantaState = if quantaRunning
+		then string.format("v%s ON (%d entities)", Quanta.Version, #Quanta.GetEntities())
+		else string.format("v%s OFF", Quanta.Version)
 	local header = string.format("%s@roblox", string.lower(lp.Name))
 	local sep = string.rep("-", #header)
 
@@ -218,7 +221,7 @@ function CmdrClient:_runFastfetch()
 		string.format('<font color="#4DA6FF"><b>FPS</b></font>: %d fps  |  <font color="#4DA6FF"><b>Ping</b></font>: %d ms', self._fps, pingMs),
 		string.format('<font color="#4DA6FF"><b>Memory</b></font>: %d MB  |  <font color="#4DA6FF"><b>Instances</b></font>: %s', memMb, Format.Commas(Stats.InstanceCount)),
 		string.format('<font color="#4DA6FF"><b>Resolution</b></font>: %dx%d', math.round(vp.X), math.round(vp.Y)),
-		string.format('<font color="#4DA6FF"><b>Net / Rep</b></font>: Blink + Chrono %s', chronoState),
+		string.format('<font color="#4DA6FF"><b>Net / Rep</b></font>: Blink + Quanta %s', quantaState),
 		string.format('<font color="#4DA6FF"><b>Uptime</b></font>: %s', Format.Time(Workspace.DistributedGameTime)),
 		'<font color="#FFFFFF">███</font><font color="#4DA6FF">███</font><font color="#55EB82">███</font><font color="#E5C542">███</font><font color="#FF5F5F">███</font><font color="#B478FF">███</font>',
 	}

@@ -55,20 +55,6 @@ event ToggleRobuxOverlay {
 	data: boolean
 }
 
-event ChronoStateC2S {
-	from: Client,
-	type: Unreliable,
-	call: ManySync,
-	data: (f32, vector, f32)
-}
-
-event ChronoBatchS2C {
-	from: Server,
-	type: Unreliable,
-	call: ManySync,
-	data: buffer
-}
-
 event CmdrExecute {
 	from: Client,
 	type: Reliable,
@@ -91,8 +77,6 @@ local EVENT_ID = table.freeze({
 	ProfilePatch = 3,
 	RequestProfile = 4,
 	ToggleRobuxOverlay = 5,
-	ChronoStateC2S = 6,
-	ChronoBatchS2C = 7,
 	CmdrExecute = 8,
 	CmdrOutput = 9,
 	CustomBase = 32,
@@ -291,25 +275,6 @@ local function decodeBatch(buf: buffer, player: Player?)
 			local enabled = buffer.readu8(buf, cursor) == 1
 			cursor += 1
 			dispatch(id, enabled)
-		elseif id == EVENT_ID.ChronoStateC2S then
-			local ts = buffer.readf32(buf, cursor)
-			local pos = Vector3.new(
-				buffer.readf32(buf, cursor + 4),
-				buffer.readf32(buf, cursor + 8),
-				buffer.readf32(buf, cursor + 12)
-			)
-			local yaw = buffer.readf32(buf, cursor + 16)
-			cursor += 20
-			if player then
-				dispatch(id, player, ts, pos, yaw)
-			end
-		elseif id == EVENT_ID.ChronoBatchS2C then
-			local len = buffer.readu16(buf, cursor)
-			cursor += 2
-			local sub = buffer.create(len)
-			buffer.copy(sub, 0, buf, cursor, len)
-			cursor += len
-			dispatch(id, sub)
 		elseif id == EVENT_ID.CmdrExecute then
 			local cmdLine, c1 = readString(buf, cursor)
 			cursor = c1
@@ -465,12 +430,6 @@ function Blink.Server.ToggleRobuxOverlay(player: Player, enabled: boolean)
 	writeBool(w, enabled)
 end
 
-function Blink.Server.ChronoBatch(player: Player, snapshotBuf: buffer)
-	local w = getServerQueue(serverUnreliableQueues, player)
-	writeU8(w, EVENT_ID.ChronoBatchS2C)
-	writeBuffer(w, snapshotBuf)
-end
-
 function Blink.Server.CmdrOutput(player: Player, message: string, isError: boolean?)
 	local w = getServerQueue(serverReliableQueues, player)
 	writeU8(w, EVENT_ID.CmdrOutput)
@@ -483,10 +442,6 @@ function Blink.Server.OnRequestProfile(fn: (player: Player) -> ()): () -> ()
 	return addListener(EVENT_ID.RequestProfile, fn)
 end
 
-function Blink.Server.OnChronoState(fn: (player: Player, ts: number, pos: Vector3, yaw: number) -> ()): () -> ()
-	return addListener(EVENT_ID.ChronoStateC2S, fn)
-end
-
 function Blink.Server.OnCmdrExecute(fn: (player: Player, commandLine: string) -> ()): () -> ()
 	return addListener(EVENT_ID.CmdrExecute, fn)
 end
@@ -494,13 +449,6 @@ end
 -- Client -> Server senders
 function Blink.Client.RequestProfile()
 	writeU8(clientReliableQueue, EVENT_ID.RequestProfile)
-end
-
-function Blink.Client.SendChronoState(ts: number, pos: Vector3, yaw: number)
-	writeU8(clientUnreliableQueue, EVENT_ID.ChronoStateC2S)
-	writeF32(clientUnreliableQueue, ts)
-	writeVector3(clientUnreliableQueue, pos)
-	writeF32(clientUnreliableQueue, yaw)
 end
 
 function Blink.Client.CmdrExecute(commandLine: string)
@@ -523,10 +471,6 @@ end
 
 function Blink.Client.OnToggleRobuxOverlay(fn: (enabled: boolean) -> ()): () -> ()
 	return addListener(EVENT_ID.ToggleRobuxOverlay, fn)
-end
-
-function Blink.Client.OnChronoBatch(fn: (snapshotBuf: buffer) -> ()): () -> ()
-	return addListener(EVENT_ID.ChronoBatchS2C, fn)
 end
 
 function Blink.Client.OnCmdrOutput(fn: (message: string, isError: boolean) -> ()): () -> ()

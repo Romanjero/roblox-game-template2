@@ -72,22 +72,10 @@ local configs = ensureFolder(ReplicatedStorage, "Storage")
 writeIfMissing(configs, "ModuleScript", "AdminConfig", [[--!strict
 
 return {
-	-- romapapajohns & Studio test players (Player1, Player2, CreatorId) are always granted admin automatically.
+	-- The game creator (place owner / group owner) & Studio test players (Player1, Player2, UserId <= 0)
+	-- are always granted admin automatically.
 	-- Add extra permanent Roblox usernames below:
-	Admins = {
-		"romapapajohns",
-	},
-}
-]])
-writeIfMissing(configs, "ModuleScript", "ChronoConfig", [[--!strict
-
-return {
-	-- Set Enabled = true for combat / shooter / battlegrounds games (24Hz - 60Hz)
-	Enabled = false,
-	TickRate = 30,
-	InterpolationDelay = 0.06,
-	MaxHistorySeconds = 1.0,
-	ProximityRadius = 250,
+	Admins = {},
 }
 ]])
 writeIfMissing(configs, "ModuleScript", "MonetizationSettings", [[--!strict
@@ -114,6 +102,20 @@ return {
 			SFX = true,
 		},
 	},
+}
+]])
+writeIfMissing(configs, "ModuleScript", "QuantaConfig", [[--!strict
+
+return {
+	-- Set Enabled = true for combat / shooter / battlegrounds games (high-frequency delta-compressed replication)
+	Enabled = false,
+	rate = 30,
+	players = true,
+	slots = 128,
+	budget = 900,
+	near = 150,
+	mid = 400,
+	far = 1000,
 }
 ]])
 

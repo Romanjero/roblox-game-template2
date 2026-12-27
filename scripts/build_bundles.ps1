@@ -54,27 +54,37 @@ local function writeScript(parent: Instance, className: string, name: string, so
 end
 "@
 
-# --- 1. Build install_core_libs.luau (ProfileStore + Promise) ---
+# --- 1. Build install_core_libs.luau (ProfileStore + Promise + Quanta) ---
 $psSrc = Get-Content (Join-Path $src 'server\Packages\ProfileStore.luau') -Raw
 $prSrc = Get-Content (Join-Path $src 'shared\Packages\Promise.luau') -Raw
 
-$libsLuau = @"
-$helperHeader
+$lb = New-Object System.Text.StringBuilder
+[void]$lb.AppendLine($helperHeader)
+[void]$lb.AppendLine("local rec = ChangeHistoryService:TryBeginRecording(`"TemplateCore_InstallLibs_v$version`")")
+[void]$lb.AppendLine('local coreShared = ensureFolder(ReplicatedStorage, "TemplateCore_Shared")')
+[void]$lb.AppendLine('local sharedPkgs = ensureFolder(coreShared, "Packages")')
+[void]$lb.AppendLine('local coreServer = ensureFolder(ServerScriptService, "TemplateCore_Server")')
+[void]$lb.AppendLine('local serverPkgs = ensureFolder(coreServer, "Packages")')
+[void]$lb.AppendLine("writeScript(serverPkgs, `"ModuleScript`", `"ProfileStore`", $(To-LuauLongString $psSrc))")
+[void]$lb.AppendLine("writeScript(sharedPkgs, `"ModuleScript`", `"Promise`", $(To-LuauLongString $prSrc))")
 
-local rec = ChangeHistoryService:TryBeginRecording("TemplateCore_InstallLibs_v$version")
-local coreShared = ensureFolder(ReplicatedStorage, "TemplateCore_Shared")
-local sharedPkgs = ensureFolder(coreShared, "Packages")
-local coreServer = ensureFolder(ServerScriptService, "TemplateCore_Server")
-local serverPkgs = ensureFolder(coreServer, "Packages")
+$quantaDir = Join-Path $src 'shared\Packages\Quanta'
+if (Test-Path (Join-Path $quantaDir 'init.luau')) {
+    $qInit = Get-Content (Join-Path $quantaDir 'init.luau') -Raw
+    [void]$lb.AppendLine("local quantaPkg = writeScript(sharedPkgs, `"ModuleScript`", `"Quanta`", $(To-LuauLongString $qInit))")
+    Get-ChildItem -Path $quantaDir -Filter '*.luau' | Sort-Object Name | ForEach-Object {
+        if ($_.Name -eq 'init.luau') { return }
+        $childName = [System.IO.Path]::GetFileNameWithoutExtension($_.Name)
+        $childSrc = Get-Content $_.FullName -Raw
+        [void]$lb.AppendLine("writeScript(quantaPkg, `"ModuleScript`", `"$childName`", $(To-LuauLongString $childSrc))")
+    }
+    [void]$lb.AppendLine('local oldChrono = sharedPkgs:FindFirstChild("Chrono"); if oldChrono then oldChrono:Destroy() end')
+}
 
-writeScript(serverPkgs, "ModuleScript", "ProfileStore", $(To-LuauLongString $psSrc))
-writeScript(sharedPkgs, "ModuleScript", "Promise", $(To-LuauLongString $prSrc))
+[void]$lb.AppendLine('if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Commit) end')
+[void]$lb.AppendLine("return `"TemplateCore v$version external libs installed (ProfileStore, Promise, Quanta)`"")
 
-if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Commit) end
-return "TemplateCore v$version external libs installed (ProfileStore, Promise)"
-"@
-
-Set-Content -Path (Join-Path $outDir 'install_core_libs.luau') -Value $libsLuau -Encoding UTF8
+Set-Content -Path (Join-Path $outDir 'install_core_libs.luau') -Value $lb.ToString() -Encoding UTF8
 
 # --- 2. Build update_core.luau (All TemplateCore_Shared, TemplateCore_Server, StarterPlayerScripts.Load) ---
 $sb = New-Object System.Text.StringBuilder
@@ -100,7 +110,8 @@ function Add-DirScripts([string]$dirPath, [string]$targetVar, [string[]]$exclude
 
 $verContent = Get-Content (Join-Path $src 'shared\Version.luau') -Raw
 [void]$sb.AppendLine("writeScript(coreShared, `"ModuleScript`", `"Version`", $(To-LuauLongString $verContent))")
-Add-DirScripts (Join-Path $src 'shared\Packages') 'sharedPkgs' @('Promise')
+Add-DirScripts (Join-Path $src 'shared\Packages') 'sharedPkgs' @('Promise', 'Quanta')
+[void]$sb.AppendLine('local oldChrono = sharedPkgs:FindFirstChild("Chrono"); if oldChrono then oldChrono:Destroy() end')
 Add-DirScripts (Join-Path $src 'shared\Utils') 'sharedUtils' @()
 Add-DirScripts (Join-Path $src 'shared\UI') 'sharedUI' @()
 Add-DirScripts (Join-Path $src 'server\Packages') 'serverPkgs' @('ProfileStore')
